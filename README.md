@@ -1,7 +1,7 @@
 # TextSuggest
 ### Universal Autocomplete
 
-**TextSuggest 4.0.0 released: now 100x faster (thanks to C++)**
+**TextSuggest 4.0.2 released: now 100x faster (thanks to C++)**
 
 Autocomplete, text expansion, etc, in all GUI apps (on X11).
 
@@ -212,7 +212,7 @@ TextSuggest will then use `<language name>.txt` file(s) (if they exist) in `/usr
 
 ## Installation
 
-  1. [Download the latest release (ZIP file)](https://github.com/bharadwaj-raju/TextSuggest/archive/v3.0.0.zip), then extract it.
+  1. [Download the latest release](https://gitlab.com/bharadwaj-raju/TextSuggest/tags), then extract it.
 
   2. Run:
 
