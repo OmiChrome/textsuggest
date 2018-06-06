@@ -1,7 +1,7 @@
 # TextSuggest
 ### Universal Autocomplete
 
-**TextSuggest 4.0.2 released: now 100x faster (thanks to C++)**
+**TextSuggest 4.0.3 released: now 100x faster (thanks to C++)**
 
 Autocomplete, text expansion, etc, in all GUI apps (on X11).
 
