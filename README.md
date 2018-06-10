@@ -43,7 +43,7 @@ TextSuggest can provide autocomplete in any GUI app on X11.
 
 <p>Simply add them to <code>~/.config/textsuggest/custom-words.json</code> in a JSON format like this:</p>
 
-<pre><code>{
+<pre><code class="language-javascript">{
     "custom": "Expansion",
     "another": "Another expansion"
 }
@@ -115,8 +115,7 @@ By default TextSuggest has two processors, <code>command</code> and <code>math_e
 
 <p>Look into this example, written in Python (you can use any language, as long as it is an executable):</p>
 
-<pre><code class="language-python">
-import sys
+<pre><code class="language-python">import sys
 
 if sys.argv[1] == "matches":
     # Exit (sys.exit()) with 0 (yes) or 1 (no): whether this processor should process 'text' or not.
@@ -227,8 +226,6 @@ layout! You can still specify it manually using <code>--language={your_language}
 
 </p>
 </details>
-
-
 
 
 ## Installation
