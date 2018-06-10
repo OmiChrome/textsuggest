@@ -176,7 +176,7 @@ Custom third-party UIs can also be easily made by other developers if they wish.
 <details><summary><b>Multiple Languages</b></summary>
 <p><br />
 
-*__All__ languages are supported!*
+***All languages*** *are supported!*
 
 English dictionary are provided by default. Please search online for dictionaries of your language.
 
