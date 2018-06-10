@@ -175,35 +175,49 @@ Custom third-party UIs can also be easily made by other developers if they wish.
 
 <details><summary><b>Multiple Languages</b></summary>
 <p><br />
-English dictionary are provided by default.
 
-By default, only the English dictionary will be used.
+*__All__ languages are supported!*
 
-You can change this by:
+English dictionary are provided by default. Please search online for dictionaries of your language.
 
-  - Auto-detect language from keyboard layout: Use the option `--auto-detect-language`. The mapping of layouts to languages is given below:
-    - `bd` → Bangla
-    - `us` → English
-    - `uk` → English
-    - `gb` → English
-    - `cn` → Chinese
-    - `ar` → Arabic
-    - `tw` → Chinese
-    - `de` → German
-    - `jp` → Japanese
-    - `ru` → Russian
-    - `es` → Spanish
-    - `se` → Swedish
-    - `fi` → Finnish
-    - `kr` → Korean
-    - `pk` → Urdu
-    - `fr` → French
-    - `gr` → Greek
-    - `ua` → Ukrainian
+By default, only the English dictionary will be used. Use `--language={your_language}` option to change this.
 
-  - Manually specify the language(s) to use. For example, `--language English --language German`. (This will set the language to both English and German. Must pass `--language` or `-l` for each language).
+Then TextSuggest will use `{your_language}.txt` file(s) in `/usr/share/textsuggest/dictionaries/` (if they exist).
 
-TextSuggest will then use `<language name>.txt` file(s) (if they exist) in `/usr/share/textsuggest/dictionaries`.
+For example, if you want TextSuggest to use, let us say, English and Telugu dictionaries:
+
+```bash
+$ textsuggest --language=English --language=Telugu
+```
+
+and so on (note that `--language=English,Telugu` or `--language English Telugu` will not work, you must specify `--language` flag for each).
+
+TextSuggest also has an optional feature to auto-detect your language from your keyboard layout. Use `--auto-detect-language` option for this.
+
+TextSuggest can auto-detect language from following keyboard layouts:
+
+  - `bd` → Bangla
+  - `us` → English
+  - `uk` → English
+  - `gb` → English
+  - `cn` → Chinese
+  - `ar` → Arabic
+  - `tw` → Chinese
+  - `de` → German
+  - `jp` → Japanese
+  - `ru` → Russian
+  - `es` → Spanish
+  - `se` → Swedish
+  - `fi` → Finnish
+  - `kr` → Korean
+  - `pk` → Urdu
+  - `fr` → French
+  - `gr` → Greek
+  - `ua` → Ukrainian
+
+*Even if your language is not listed above, that only means that TextSuggest will not be able to auto-detect it from your keyboard
+layout! You can still specify it manually using `--language={your_language}` and it will work!*
+
 </p>
 </details>
 
