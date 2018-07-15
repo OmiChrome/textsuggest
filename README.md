@@ -1,7 +1,7 @@
 # TextSuggest
 ### Universal Autocomplete
 
-**TextSuggest 4.0.3 released: now 100x faster (thanks to C++)**
+**TextSuggest 4.1.0 released: now with easy-to-install packaged releases!**
 
 Autocomplete, text expansion, etc, in all GUI apps (on X11).
 
@@ -230,19 +230,41 @@ layout! You can still specify it manually using <code>--language={your_language}
 
 ## Installation
 
-  1. [Download the latest release](https://gitlab.com/bharadwaj-raju/TextSuggest/tags), then extract it.
+**Requirements:**
+
+  - `xclip`
+  - `xdotool`
+
+**Easy Install:**
+
+  1. [Download the latest release (TextSuggest-Pkg.zip)](https://gitlab.com/bharadwaj-raju/TextSuggest/tags), then extract it.
 
   2. Run:
 
 ```bash
 $ cd {path to extracted files}
-$ sudo sh auto-install.sh
+$ sudo sh install.sh
 ```
 
-The `auto-install.sh` will try to install dependencies using your distro's package manager.
+**Now, see [Usage](#usage)**
+
+*Note: the packaged releases of TextSuggest (TextSuggest-Pkg.zip) have all dependencies (other than those listed in Requirements above) bundled, so you don't have to install any libraries or compile anything!*
+
+
+
+**Difficult Install: Building from Source:**
 
 If you don't want that, please run `sh build.sh` then `sudo sh install.sh`.
 
+  1. [Download the latest release (source code)](https://gitlab.com/bharadwaj-raju/TextSuggest/tags), then extract it.
+
+  2. Run:
+
+```bash
+$ cd {path to extracted files}
+$ sh build.sh
+$ sudo sh install.sh
+```
 
 **Now, see [Usage](#usage)**
 
@@ -257,7 +279,7 @@ This offers the most basic use of TextSuggest. For more, see [options](#options)
 
 ## Uninstallation
 
-Use `sudo ./install.sh --uninstall`.
+Use `sudo sh install.sh --uninstall`.
 
 ## Options
 

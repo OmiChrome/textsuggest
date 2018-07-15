@@ -4,7 +4,7 @@
 #include <string>
 
 const int BUILD = 4000;
-const int VERSION[3] = {4, 0, 0};  // x.y.z
+const int VERSION[3] = {4, 1, 0};  // x.y.z
 
 static const char * SERVICE_NAME = "org.textsuggest.server";
 static const char * OBJECT_PATH = "/org/textsuggest/server";
