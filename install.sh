@@ -60,8 +60,11 @@ install -d /usr/share/textsuggest/processors
 cp bin/math_expression /usr/share/textsuggest/processors
 cp bin/command /usr/share/textsuggest/processors
 
-install -D -m755 bin/textsuggest /usr/bin/textsuggest
-install -D -m755 bin/textsuggest-server /usr/bin/textsuggest-server
+install -D -m755 bin/textsuggest /usr/share/textsuggest
+install -D -m755 bin/textsuggest-server /usr/share/textsuggest-server
+
+ln -s /usr/share/textsuggest /usr/bin/textsuggest
+ln -s /usr/share/textsuggest-server /usr/bin/textsuggest-server
 
 chmod -R a+rwx /usr/share/textsuggest/processors
 

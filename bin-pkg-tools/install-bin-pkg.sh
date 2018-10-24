@@ -48,24 +48,25 @@ echo -e "Installing..."
 install -d /usr/share/textsuggest
 
 cp -rf textsuggest-data/dictionaries/ /usr/share/textsuggest/
-cp -rf libs /usr/share/textsuggest/
 
 install -d /usr/share/textsuggest/processors
 cp math_expression /usr/share/textsuggest/processors
 cp command /usr/share/textsuggest/processors
 
-install -D -m755 textsuggest /usr/share/textsuggest
+install -D -m755 textsuggest /usr/share/textsuggest/textsuggest
 install -D -m755 textsuggest-server /usr/share/textsuggest/textsuggest-server
 
-install -D -m755 textsuggest.sh /usr/bin/textsuggest
-install -D -m755 textsuggest-server.sh /usr/bin/textsuggest-server
+rm /usr/bin/textsuggest /usr/bin/textsuggest-server
+
+ln -s /usr/share/textsuggest/textsuggest /usr/bin/textsuggest
+ln -s /usr/share/textsuggest-server /usr/bin/textsuggest-server
 
 chmod -R a+rwx /usr/share/textsuggest/processors
 
 install -D -m644 README.md /usr/share/doc/textsuggest/README
 install -D -m644 LICENSE /usr/share/licenses/textsuggest/COPYING
 
-chmod -R a+rw /usr/share/textsuggest
+chmod -R a+rwx /usr/share/textsuggest
 chmod -R a+rw /usr/share/textsuggest/dictionaries
 chmod -R a+rw /usr/share/textsuggest/dictionaries/*
 chmod a+x /usr/bin/textsuggest

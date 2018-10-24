@@ -10,6 +10,15 @@
 
 set -e
 
+static=false
+
+case "$1" in
+	"--static")
+		echo "Building statically with static Qt at: $QT_STATIC_PATH..."
+		static=true
+	;;
+esac
+
 # Script to build textsuggest-ui
 
 for dep in "g++" "qmake" "moc"; do
@@ -31,7 +40,13 @@ echo -e "Building..."
 
 cd ui
 
-qmake -makefile
+if $("$static"); then
+	PATH="$QT_STATIC_PATH/bin":$PATH
+	export PATH
+	qmake -config release
+else
+	qmake -makefile
+fi
 make
 mkdir -p ../bin
 mv textsuggest ../bin/textsuggest

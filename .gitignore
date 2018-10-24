@@ -12,6 +12,7 @@ bin/textsuggest-server
 bin/command
 bin/math_expression
 ui/Makefile
+ui/textsuggest_plugin_import.cpp
 .qmake.stash
 
 # Distribution / packaging

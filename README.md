@@ -1,7 +1,11 @@
 # TextSuggest
 ### Universal Autocomplete
 
+[![TextSuggest logo](img/TextSuggest-banner.png)](https://bharadwaj-raju.itch.io/textsuggest)
+
 **TextSuggest 4.1.0 released: now with easy-to-install packaged releases!**
+
+**Website: https://bharadwaj-raju.itch.io/textsuggest**
 
 Autocomplete, text expansion, etc, in all GUI apps (on X11).
 
@@ -39,7 +43,7 @@ TextSuggest can provide autocomplete in any GUI app on X11.
 <p><br />
 <p>TextSuggest can handle a range of expansions.</p>
 
-<h3>Custom words</h3>
+<b>Custom words</b>
 
 <p>Simply add them to <code>~/.config/textsuggest/custom-words.json</code> in a JSON format like this:</p>
 
@@ -53,7 +57,7 @@ TextSuggest can provide autocomplete in any GUI app on X11.
 
 <p>Whenever you type an unknown word, it is automatically added to your custom words file.</p>
 
-<h3>Commands</h3>
+<b>Commands</b>
 
 <p>Inserts the output of a command:</p>
 
@@ -71,7 +75,7 @@ TextSuggest can provide autocomplete in any GUI app on X11.
 
 <p>and whenever you type 'custom' into TextSuggest, the output of <code>command --opts</code> will be inserted.</p>
 
-<h3>Math</h3>
+<b>Math</b>
 
 <p>Simply type into TextSuggest:</p>
 
@@ -82,7 +86,7 @@ TextSuggest can provide autocomplete in any GUI app on X11.
 
 <p>You can also use any function in the Python <a href="https://docs.python.org/3/library/math.html"><code>math</code></a> library, for example <code>= sqrt(25)</code> for √25.</p>
 
-<h4>Custom Words + Math</h4>
+<b>Custom Words + Math</b>
 
 <p>Add in <code>~/.config/textsuggest/custom-words.json</code>:</p>
 
@@ -109,7 +113,7 @@ TextSuggest supports powerful *processors* for extensions.
 A processor <i>processes</i> text before handing it over to TextSuggest to type it out.
 By default TextSuggest has two processors, <code>command</code> and <code>math_expression</code> (see the above <i>Text Expansions</i> section).
 
-### Making your own extension
+<b>Making your own extension</b>
 
 <p>A <em>processor</em> is a simple script/executable (any language), that <em>must</em> respond to <code>matches {text}</code> and <code>process {text}</code> as command line arguments.</p>
 
