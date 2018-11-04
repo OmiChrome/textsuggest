@@ -10,7 +10,7 @@ case "$1" in
 esac
 
 if $("$build"); then
-	sh build.sh --static
+	sh build.sh
 fi
 
 projectroot=$(pwd)
@@ -22,18 +22,28 @@ cp bin/* $builddir/
 
 cd $builddir
 
+mkdir -p libs
+
+for bin in textsuggest textsuggest-server /usr/lib/qt/plugins/platforms/libqxcb.so; do
+	for lib in $(ldd "$bin" | grep "=>" | awk '{ print $3 }'); do
+		cp "$lib" libs
+	done;
+
+done;
+
+cp /usr/lib/qt/plugins/platforms/libqxcb.so libs
+
 cd $projectroot
 
 cp -r textsuggest $builddir/textsuggest-data
-rm -r $builddir/textsuggest-data/processors/*.cpp
 cp README.md $builddir
 cp LICENSE $builddir
+cp bin-pkg-tools/textsuggest-server.sh $builddir
+cp bin-pkg-tools/textsuggest.sh $builddir
 cp bin-pkg-tools/install-bin-pkg.sh $builddir/install.sh
 
 cd $builddir
 
 zip -r TextSuggest-Pkg.zip * **/*
-
-echo "TextSuggest-Pkg.zip at $builddir/TextSuggest-Pkg.zip"
 
 cd $projectroot
