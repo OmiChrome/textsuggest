@@ -37,8 +37,7 @@ int main(int argc, char ** argv) {
 	}
 
 	if (result.count("version")) {
-		std::cout << "TextSuggest release " << VERSION[0]<<"."<<VERSION[1]<<"."<<VERSION[2] 
-				  << " (build "<<BUILD<<")" << std::endl << std::endl;
+		std::cout << "TextSuggest release " << VERSION[0]<<"."<<VERSION[1]<<"."<<VERSION[2] << std::endl << std::endl;
 		std::cout << VERSION_MESSAGE << std::endl;
 		return 0;
 	}
@@ -52,6 +51,8 @@ int main(int argc, char ** argv) {
 	auto& opt_custom_words_only = result["custom-words-only"].as<bool>();
 	auto& opt_processing = result["processing"].as<bool>();
 
+	std::cout << opt_auto_selection << std::endl;
+
 	DBus::default_dispatcher = &dispatcher;
 	DBus::Connection bus = DBus::Connection::SessionBus();
 
@@ -64,7 +65,9 @@ int main(int argc, char ** argv) {
 				opt_custom_words_only, opt_processing);
 		app->loadUI();
 		app->showUI();
-		return app->exec();
+		int ret = app->exec();
+		server.clear_modifiers();
+		return ret;
 		
 	} catch (DBus::Error) {
 		std::cout << "The TextSuggest server is (probably) not running!  (DBus service 'org.textsuggest.server' not found)" << std::endl;

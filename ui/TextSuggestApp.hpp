@@ -17,6 +17,7 @@
 #include <QListWidget>
 #include <QListWidgetItem>
 #include <QString>
+#include <QCursor>
 
 #include "EventCatcherEntry.hpp"
 #include "Index.hpp"

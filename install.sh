@@ -52,6 +52,8 @@ done
 
 echo -e "Installing..."
 
+rm /usr/bin/textsuggest /usr/bin/textsuggest-server
+
 install -d /usr/share/textsuggest
 
 cp -rf textsuggest/dictionaries/ /usr/share/textsuggest/
@@ -63,8 +65,9 @@ cp bin/command /usr/share/textsuggest/processors
 install -D -m755 bin/textsuggest /usr/share/textsuggest
 install -D -m755 bin/textsuggest-server /usr/share/textsuggest-server
 
-ln -s /usr/share/textsuggest /usr/bin/textsuggest
-ln -s /usr/share/textsuggest-server /usr/bin/textsuggest-server
+
+ln -s /usr/share/textsuggest/textsuggest /usr/bin/textsuggest
+ln -s /usr/share/textsuggest/textsuggest-server /usr/bin/textsuggest-server
 
 chmod -R a+rwx /usr/share/textsuggest/processors
 

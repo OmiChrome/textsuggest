@@ -150,9 +150,11 @@ public:
 		std::vector<std::pair<std::string, int>> scored_suggestions;
 		auto start = std::chrono::steady_clock::now();
 
+		std::vector<std::string> done_languages;
 		for (std::pair<std::string, std::vector<std::string>> dictionary : dictionaries) {
 			// dictionary = {display_name, words[]}
-			if (std::find(languages.begin(), languages.end(), dictionary.first) != languages.end()) {
+			if (std::find(languages.begin(), languages.end(), dictionary.first) != languages.end() &&
+				std::find(done_languages.begin(), done_languages.end(), dictionary.first) == done_languages.end()) {
 				std::vector<std::pair<std::string, int>> dict_suggestions;
 				dict_suggestions = fuzzy_finder(word, dictionary.second);
 				scored_suggestions.reserve(scored_suggestions.size() + dict_suggestions.size());
@@ -291,7 +293,16 @@ public:
 
 	};
 
+	virtual void clear_modifiers() {
+
+		sp::popen proc ("xdotool", {"keyup", "Shift_L", "Shift_R", "Control_L", "Control_R", "Meta_L", "Meta_R", "Alt_L", "Alt_R"});
+		proc.wait();
+
+	};
+
 	virtual void autoselect_current_word(const std::string &mode) {
+
+		clear_modifiers();
 
 		if (mode == "beginning") {
 			sp::popen proc ("xdotool", {"key", "Control_L+Shift+Right"});
@@ -307,9 +318,13 @@ public:
 			proc.wait();
 		}
 
+		clear_modifiers();
+
 	};
 
 	virtual std::string get_selected_word() {
+
+		clear_modifiers();
 
 		std::string curr_window = get_focused_window_id();
 		sp::popen proc1 ("xdotool", {"windowactivate", curr_window});
@@ -321,6 +336,8 @@ public:
 
 		std::string selected_word = get_clipboard_text();
 		set_clipboard_text(old_clipboard_text);
+
+		clear_modifiers();
 
 		return selected_word;
 

@@ -3,7 +3,7 @@
 
 [![TextSuggest logo](img/TextSuggest-banner.png)](https://bharadwaj-raju.itch.io/textsuggest)
 
-**TextSuggest 4.1.0 released: now with easy-to-install packaged releases!**
+**TextSuggest 4.2.0 released: now with easy-to-install packaged releases!**
 
 **Website: https://bharadwaj-raju.itch.io/textsuggest**
 

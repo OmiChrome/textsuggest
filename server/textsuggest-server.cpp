@@ -30,8 +30,7 @@ int main(int argc, char ** argv) {
 	}
 
 	if (result.count("version")) {
-		std::cout << "TextSuggest release " << VERSION[0]<<"."<<VERSION[1]<<"."<<VERSION[2] 
-				  << " (build "<<BUILD<<")" << std::endl << std::endl;
+		std::cout << "TextSuggest release " << VERSION[0]<<"."<<VERSION[1]<<"."<<VERSION[2] << std::endl << std::endl;
 		std::cout << VERSION_MESSAGE << std::endl;
 		return 0;
 	}

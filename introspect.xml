@@ -51,6 +51,7 @@
     <method name="get_focused_window_id">
       <arg direction="out" type="s" />
     </method>
+    <method name="clear_modifiers"></method>
     <method name="autoselect_current_word">
       <arg direction="in"  type="s" name="mode" />
     </method>

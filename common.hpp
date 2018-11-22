@@ -3,8 +3,7 @@
 
 #include <string>
 
-const int BUILD = 4000;
-const int VERSION[3] = {4, 1, 0};  // x.y.z
+const int VERSION[3] = {4, 2, 0};  // x.y.z
 
 static const char * SERVICE_NAME = "org.textsuggest.server";
 static const char * OBJECT_PATH = "/org/textsuggest/server";
@@ -35,8 +34,11 @@ TextSuggest — universal autocomplete  (UI)
 
 	  --selection           Show suggestions for currently selected word. See also: --auto-selection
 
-	  --auto-selection [beginning|middle|end]
-	                        Automatically select word under cursor and suggest. Ignored if --no-selection.
+	  --auto-selection <beginning|middle|end>
+	                        Automatically select word under cursor and suggest.
+	                        beginning/middle/end denotes cursor position relative to word.
+	                        You probably want --auto-selection=end, which assumes your cursor is at the end of the word.
+	                        Ignored if --no-selection.
 
 	  --custom-words-only [true|false]
 	                        Show custom words only (true = custom words only | false = all words)

@@ -66,8 +66,6 @@ void TextSuggestApp::loadUI() {
 	timer = new QTimer();
 	timer->setSingleShot(true);
 	connect(timer, &QTimer::timeout, this, &TextSuggestApp::filterSuggestions);
-	//timer.timeout.connect(filterSuggestions);
-
 
 	// The timer provides a delay of 200ms between user typing and list filtering
 
@@ -89,6 +87,8 @@ void TextSuggestApp::loadUI() {
 }
 
 void TextSuggestApp::showUI() {
+	QPoint mousepos = QCursor::pos();
+	window->move(mousepos);
 	window->show();
 	window->raise();
 	window->activateWindow();
@@ -100,6 +100,7 @@ void TextSuggestApp::keyEventCatcher(QKeyEvent e) {
 	Qt::KeyboardModifiers modifiers = e.modifiers();
 
 	if (key == Qt::Key_Escape) {
+		server->clear_modifiers();
 		quit();
 	}
 
@@ -110,10 +111,15 @@ void TextSuggestApp::keyEventCatcher(QKeyEvent e) {
 			currentlySelectedIndex.set(0);
 			suggestionList->setCurrentRow(0);
 			entry->setText(suggestionList->item(0)->text());
-		} else {
+		} else if (suggestionList->currentRow()+2 <= suggestionList->count()) {
+			std::cout << "keydown " << suggestionList->currentRow() << " " << suggestionList->count() << std::endl;
 			currentlySelectedIndex.set(currentlySelectedIndex.get() + 1);
 			suggestionList->setCurrentRow(currentlySelectedIndex.get());
-			entry->setText(suggestionList->currentItem()->text());
+			try {
+				entry->setText(suggestionList->currentItem()->text());	
+			} catch (const std::exception& e) {
+				entry->setText("");
+			}
 		}
 	}
 
