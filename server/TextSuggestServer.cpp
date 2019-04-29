@@ -372,8 +372,10 @@ public:
 			history.write();
 		} else {
 			// automatically add to custom_words
-			custom_words.db[word] = word;
-			custom_words.write();
+			if (std::find(custom_words.db.begin(), custom_words.db.end(), word) == custom_words.db.end()) {
+				custom_words.db[word] = word;
+				custom_words.write();
+			}
 		}
 
 	};
