@@ -3,9 +3,7 @@
 
 [![TextSuggest logo](img/TextSuggest-banner.png)](https://bharadwaj-raju.itch.io/textsuggest)
 
-**TextSuggest 4.2.0 released: now with easy-to-install packaged releases!**
-
-**Website: https://bharadwaj-raju.itch.io/textsuggest**
+### [**Download Here**](https://bharadwaj-raju.itch.io/textsuggest#download)
 
 Autocomplete, text expansion, etc, in all GUI apps (on X11).
 
@@ -241,7 +239,7 @@ layout! You can still specify it manually using <code>--language={your_language}
 
 **Easy Install:**
 
-  1. [Download the latest release (TextSuggest-Pkg.zip)](https://gitlab.com/bharadwaj-raju/TextSuggest/tags), then extract it.
+  1. [Download the latest release](https://bharadwaj-raju.itch.io/textsuggest#download), then extract it.
 
   2. Run:
 

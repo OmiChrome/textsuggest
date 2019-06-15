@@ -28,10 +28,13 @@ for bin in textsuggest textsuggest-server /usr/lib/qt/plugins/platforms/libqxcb.
 	for lib in $(ldd "$bin" | grep "=>" | awk '{ print $3 }'); do
 		cp "$lib" libs
 	done;
-
 done;
 
 cp /usr/lib/qt/plugins/platforms/libqxcb.so libs
+
+for bin in textsuggest textsuggest-server; do
+	patchelf --set-interpreter /usr/share/textsuggest/libs/ld-linux-x86-64.so.2 --set-rpath /usr/share/textsuggest/libs/ "$bin"
+done
 
 cd $projectroot
 

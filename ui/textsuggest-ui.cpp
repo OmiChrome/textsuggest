@@ -70,7 +70,7 @@ int main(int argc, char ** argv) {
 		return ret;
 		
 	} catch (DBus::Error) {
-		std::cout << "The TextSuggest server is (probably) not running!  (DBus service 'org.textsuggest.server' not found)" << std::endl;
+		std::cout << "The TextSuggest server is (probably) not running!  (DBus service " << SERVICE_NAME << " not found)" << std::endl;
 		std::cout << std::endl;
 		std::cout << "Start the server using the command 'textsuggest-server &', and run this again." << std::endl;
 		return 1;
