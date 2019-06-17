@@ -48,6 +48,7 @@ echo -e "Installing..."
 install -d /usr/share/textsuggest
 
 cp -rf textsuggest-data/dictionaries/ /usr/share/textsuggest/
+rm -rf /usr/share/textsuggest/libs || true  # clear libs dir of old libraries, to avoid conflict
 cp -rf libs /usr/share/textsuggest/
 
 install -d /usr/share/textsuggest/processors

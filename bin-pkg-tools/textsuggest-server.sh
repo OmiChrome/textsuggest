@@ -1,3 +1,3 @@
 #!/usr/bin/env bash
 
-/usr/share/textsuggest/textsuggest-server "$@"
+LD_LIBRARY_PATH=/usr/share/textsuggest/libs /usr/share/textsuggest/textsuggest-server "$@"

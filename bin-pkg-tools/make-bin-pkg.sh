@@ -16,9 +16,11 @@ fi
 projectroot=$(pwd)
 builddir=/tmp/TextSuggest-bin-pkg-build
 
-
+rm -rf $builddir
 mkdir -p $builddir
 cp bin/* $builddir/
+
+md5sum bin/* $builddir/*
 
 cd $builddir
 
@@ -26,6 +28,7 @@ mkdir -p libs
 
 for bin in textsuggest textsuggest-server /usr/lib/qt/plugins/platforms/libqxcb.so; do
 	for lib in $(ldd "$bin" | grep "=>" | awk '{ print $3 }'); do
+		echo "$lib"
 		cp "$lib" libs
 	done;
 done;

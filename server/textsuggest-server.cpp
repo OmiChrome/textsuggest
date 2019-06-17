@@ -42,6 +42,8 @@ int main(int argc, char ** argv) {
 
 	TextSuggestServer server (bus);
 
+	std::cout << "Started server at " << SERVICE_NAME << ", PID: " << getpid() << "…" << std::endl;
+
 	dispatcher.enter();
 
 	return 0;
