@@ -3,7 +3,7 @@
 
 #include <string>
 
-const int VERSION[3] = {4, 2, 2};  // x.y.z
+const int VERSION[3] = {4, 2, 3};  // x.y.z
 
 static const char * SERVICE_NAME = "org.textsuggest.server";
 static const char * OBJECT_PATH = "/org/textsuggest/server";
