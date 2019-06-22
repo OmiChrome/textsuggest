@@ -93,7 +93,7 @@ public:
 		
 		for (std::pair<std::string, std::string> entry : files.dictionary_files) {
 			
-			// entry = {display_name, file_path}
+			// entry = {lang_name, file_path}
 			std::string line;
 			std::ifstream dict_f;
 			dict_f.open(entry.second);
@@ -152,7 +152,7 @@ public:
 
 		std::vector<std::string> done_languages;
 		for (std::pair<std::string, std::vector<std::string>> dictionary : dictionaries) {
-			// dictionary = {display_name, words[]}
+			// dictionary = {lang_name, words[]}
 			if (std::find(languages.begin(), languages.end(), dictionary.first) != languages.end() &&
 				std::find(done_languages.begin(), done_languages.end(), dictionary.first) == done_languages.end()) {
 				std::vector<std::pair<std::string, int>> dict_suggestions;
@@ -240,7 +240,7 @@ public:
 		}
 
 		for (std::pair<std::string, std::vector<std::string>> dictionary : dictionaries) {
-			// dictionary = {display_name, words[]}
+			// dictionary = {lang_name, words[]}
 			if (std::find(languages.begin(), languages.end(), dictionary.first) != languages.end()) {
 				words.reserve(words.size() + dictionary.second.size());
 				words.insert(words.end(), dictionary.second.begin(), dictionary.second.end());
@@ -268,13 +268,14 @@ public:
 
 		for (auto custom_word : custom_words.db.items()) {
 			if (custom_word.key() == final) {
+				std::cout << "Found custom word '" << custom_word.key() << "', expanding to '" << custom_word.value().get<std::string>() << "'" << std::endl;
 				final = custom_word.value().get<std::string>();
 			}
 		}
 
 		std::map<std::string, std::string> processors = Processors::find_processors();
 		for (auto entry : processors) {
-			// each entry is (basename, filepath)
+			// each entry is {basename, filepath}
 			if (Processors::matches(entry.second, final)) {
 				std::cout << "    Using processor '" << entry.first << "' from '" << entry.second << "'" << std::endl;
 				final = Processors::process(entry.second, final);
@@ -372,7 +373,8 @@ public:
 			history.write();
 		} else {
 			// automatically add to custom_words
-			if (std::find(custom_words.db.begin(), custom_words.db.end(), word) == custom_words.db.end()) {
+			if (custom_words.db.find(word) == custom_words.db.end()) {
+				std::cout << "Adding '" << word << "' to custom_words" << std::endl;
 				custom_words.db[word] = word;
 				custom_words.write();
 			}
