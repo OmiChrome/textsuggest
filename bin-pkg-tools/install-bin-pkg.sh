@@ -34,14 +34,16 @@ case "$1" in
 esac
 
 
-echo "Verifying dependencies..."
+# xclip and xdotool no longer needed...
 
-for dep in xclip xdotool; do
-	if ! command -v "$dep" > /dev/null 2>&1; then
-		echo "$dep not installed!"
-		exit 1
-	fi
-done
+# echo "Verifying dependencies..."
+# 
+# for dep in xclip xdotool; do
+# 	if ! command -v "$dep" > /dev/null 2>&1; then
+# 		echo "$dep not installed!"
+# 		exit 1
+# 	fi
+# done
 
 echo -e "Installing..."
 

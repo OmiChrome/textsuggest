@@ -10,6 +10,10 @@ int main(int argc, char ** argv) {
 	
 	std::vector<std::string> args(argv, argv+argc);
 
+	if (argc < 3) {
+		return 3;
+	}
+
 	std::string op = args[1];
 	std::string text = args[2];
 
@@ -23,6 +27,7 @@ int main(int argc, char ** argv) {
 		text.erase(0, 1);
 		std::string python_cmd = "from math import *;print(";
 		python_cmd += text + ")";
+		std::cerr << python_cmd << std::endl;
 		sp::popen proc ("python3", {"-c", python_cmd});
 		std::cout << proc.stdout().rdbuf();
 	}

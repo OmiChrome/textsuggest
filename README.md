@@ -3,7 +3,7 @@
 
 [![TextSuggest logo](img/TextSuggest-banner.png)](https://bharadwaj-raju.itch.io/textsuggest)
 
-### [**Download Here**](https://bharadwaj-raju.itch.io/textsuggest#download)
+## [**Download Here**](https://bharadwaj-raju.itch.io/textsuggest#download)
 
 Autocomplete, text expansion, etc, in all GUI apps (on X11).
 
@@ -232,14 +232,9 @@ layout! You can still specify it manually using <code>--language={your_language}
 
 ## Installation
 
-**Requirements:**
-
-  - `xclip`
-  - `xdotool`
-
 **Easy Install:**
 
-  1. [Download the latest release](https://bharadwaj-raju.itch.io/textsuggest#download), then extract it.
+  1. [Download the latest release here](https://bharadwaj-raju.itch.io/textsuggest#download), then extract it.
 
   2. Run:
 
@@ -250,7 +245,7 @@ $ sudo sh install.sh
 
 **Now, see [Usage](#usage)**
 
-*Note: the packaged releases of TextSuggest (TextSuggest-Pkg.zip) have all dependencies (other than those listed in Requirements above) bundled, so you don't have to install any libraries or compile anything!*
+*Note: the packaged releases of TextSuggest (TextSuggest-Pkg.zip) have all dependencies bundled, so you don't have to install any libraries or compile anything!*
 
 
 

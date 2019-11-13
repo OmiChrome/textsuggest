@@ -71,6 +71,5 @@ for processor in "command" "math_expression"; do
 	mv "$processor" "../../bin/$processor"
 done
 
-
 echo "Finished building textsuggest"
 

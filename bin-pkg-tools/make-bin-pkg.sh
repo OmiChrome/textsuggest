@@ -53,3 +53,5 @@ cd $builddir
 zip -r TextSuggest-Pkg.zip * **/*
 
 cd $projectroot
+
+echo "Package written to $builddir/TextSuggest-Pkg.zip"

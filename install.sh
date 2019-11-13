@@ -34,14 +34,16 @@ case "$1" in
 esac
 
 
-echo "Verifying dependencies..."
+# xclip and xdotool no longer needed...
 
-for dep in xclip xdotool; do
-	if ! command -v "$dep" > /dev/null 2>&1; then
-		echo "$dep not installed!"
-		exit 1
-	fi
-done
+# echo "Verifying dependencies..."
+# 
+# for dep in xclip xdotool; do
+# 	if ! command -v "$dep" > /dev/null 2>&1; then
+# 		echo "$dep not installed!"
+# 		exit 1
+# 	fi
+# done
 
 for dep in "libQt5Widgets" "libQt5Core" "libQt5Gui" "dbus-c++-1" "libpthread" "libxcb"; do
 	if ! /sbin/ldconfig -p | grep "$dep" > /dev/null 2>&1; then
@@ -79,5 +81,4 @@ chmod -R a+rw /usr/share/textsuggest/dictionaries
 chmod -R a+rw /usr/share/textsuggest/dictionaries/*
 chmod a+x /usr/bin/textsuggest
 chmod a+x /usr/bin/textsuggest-server
-
 

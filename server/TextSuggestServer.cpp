@@ -8,6 +8,10 @@
 #include <chrono>
 #include <ctime>
 
+extern "C" {
+	#include <xdo.h>
+}
+
 #include "dbus-adaptor.hpp"
 
 #include "Processors.hpp"
@@ -51,6 +55,21 @@ std::vector<std::pair<std::string, int>> fuzzy_finder(std::string pattern, std::
 const char * SERVER_NAME = "org.textsuggest.server";
 const char * SERVER_PATH = "/org/textsuggest/server";
 
+std::vector<std::string> MODIFIERS = {"Shift_L", "Shift_R", "Control_L", "Control_R", "Meta_L", "Meta_R", "Alt_L", "Alt_R"};
+
+std::map<std::string, std::string> KEYBOARD_LAYOUT_TO_LANGUAGES_MAP = {
+	{"bd", "Bangla"}, {"us", "English"},
+	{"uk", "English"}, {"gb", "English"},
+	{"ara", "Arabic"}, {"cn", "Chinese"},
+	{"tw", "Chinese"}, {"de", "German"},
+	{"jp", "Japanese"}, {"ru", "Russian"},
+	{"es", "Spanish"}, {"se", "Swedish"},
+	{"fi", "Finnish"}, {"kr", "Korean"},
+	{"pk", "Urdu"}, {"fr", "French"},
+	{"gr", "Greek"}, {"ua", "Ukrainian"},
+	{"en", "English"}
+};
+
 class TextSuggestServer
 : public org::textsuggest::server_adaptor,
   public DBus::IntrospectableAdaptor,
@@ -62,7 +81,7 @@ public:
 
 		custom_words.load(files.custom_words_file);
 		history.load(files.history_file);
-		ignore_list.load(files.ignore_list_file);
+		ignore_list.load(files.ignore_list_file, "[]");
 		
 		load_dictionaries();
 	
@@ -72,6 +91,8 @@ public:
 	JSONDataBase custom_words;
 	JSONDataBase history;
 	JSONDataBase ignore_list;
+
+	xdo_t * xdo_ctx = xdo_new(NULL);
 
 	typedef std::function<bool(std::pair<std::string, int>, std::pair<std::string, int>)> Comparator;
 	typedef std::function<bool(std::string, std::string)> HistoryOnlyComparator;
@@ -134,13 +155,16 @@ public:
 
 		std::cout << "type_text(" << text << ")" << std::endl;
 
-		std::string old_clipboard_text = get_clipboard_text();
+		xdo_enter_text_window(xdo_ctx, CURRENTWINDOW, text.c_str(), 5000 /* microseconds */);
+		// seems to be an appropriate delay time...
+
+		/*std::string old_clipboard_text = get_clipboard_text();
 		set_clipboard_text(text);
 		get_clipboard_text();
 		sp::popen proc ("xdotool", {"key", "--clearmodifiers", "Control_L+v"});
 		proc.wait();
 		get_clipboard_text();
-		//set_clipboard_text(old_clipboard_text);
+		set_clipboard_text(old_clipboard_text);*/
 
 	};
 
@@ -268,7 +292,7 @@ public:
 
 		for (auto custom_word : custom_words.db.items()) {
 			if (custom_word.key() == final) {
-				std::cout << "Found custom word '" << custom_word.key() << "', expanding to '" << custom_word.value().get<std::string>() << "'" << std::endl;
+				std::cout << "    Found custom word '" << custom_word.key() << "', expanding to '" << custom_word.value().get<std::string>() << "'" << std::endl;
 				final = custom_word.value().get<std::string>();
 			}
 		}
@@ -276,6 +300,7 @@ public:
 		std::map<std::string, std::string> processors = Processors::find_processors();
 		for (auto entry : processors) {
 			// each entry is {basename, filepath}
+			std::cout << "    Found processor '" << entry.first << "' from '" << entry.second << "'" << std::endl;
 			if (Processors::matches(entry.second, final)) {
 				std::cout << "    Using processor '" << entry.first << "' from '" << entry.second << "'" << std::endl;
 				final = Processors::process(entry.second, final);
@@ -296,8 +321,9 @@ public:
 
 	virtual void clear_modifiers() {
 
-		sp::popen proc ("xdotool", {"keyup", "Shift_L", "Shift_R", "Control_L", "Control_R", "Meta_L", "Meta_R", "Alt_L", "Alt_R"});
-		proc.wait();
+		for (std::string modifier : MODIFIERS) {
+			xdo_send_keysequence_window_up(xdo_ctx, CURRENTWINDOW, modifier.c_str(), 5000 /* microseconds */);
+		}
 
 	};
 
@@ -306,17 +332,13 @@ public:
 		clear_modifiers();
 
 		if (mode == "beginning") {
-			sp::popen proc ("xdotool", {"key", "Control_L+Shift+Right"});
-			proc.wait();
+			xdo_send_keysequence_window(xdo_ctx, CURRENTWINDOW, "Control_L+Shift+Right", 5000);
 		} else if (mode == "middle") {
-			sp::popen proc1 ("xdotool", {"key", "Control_L+Left"});
-			proc1.wait();
-			sp::popen proc2 ("xdotool", {"key", "Control_L+Shift+Right"});
-			proc2.wait();
+			xdo_send_keysequence_window(xdo_ctx, CURRENTWINDOW, "Control_L+Left", 5000);
+			xdo_send_keysequence_window(xdo_ctx, CURRENTWINDOW, "Control_L+Shift+Right", 5000);
 		} else {
 			// mode "end" (default)
-			sp::popen proc ("xdotool", {"key", "Control_L+Shift+Left"});
-			proc.wait();
+			xdo_send_keysequence_window(xdo_ctx, CURRENTWINDOW, "Control_L+Shift+Left", 5000);
 		}
 
 		clear_modifiers();
@@ -327,13 +349,11 @@ public:
 
 		clear_modifiers();
 
-		std::string curr_window = get_focused_window_id();
-		sp::popen proc1 ("xdotool", {"windowactivate", curr_window});
-		proc1.wait();
+		xdo_activate_window(xdo_ctx, CURRENTWINDOW);
 
 		std::string old_clipboard_text = get_clipboard_text();
-		sp::popen proc2 ("xdotool", {"windowactivate", curr_window, "key", "--window", curr_window, "--clearmodifiers", "Control_L+c"});
-		proc2.wait();
+
+		xdo_send_keysequence_window(xdo_ctx, CURRENTWINDOW, "Control_L+C", 5000);
 
 		std::string selected_word = get_clipboard_text();
 		set_clipboard_text(old_clipboard_text);
@@ -346,12 +366,8 @@ public:
 
 	virtual std::string get_focused_window_id() {
 
-		sp::popen proc ("xdotool", {"getwindowfocus"});
-		proc.wait();
-		std::string stdout (std::istreambuf_iterator<char>(proc.stdout()), {});
-		stdout.erase(stdout.find_last_not_of(" \n\r\t")+1);
-
-		return stdout;
+		// TODO: unused, remove this
+		return "0";
 
 	};
 
@@ -414,18 +430,6 @@ public:
 	};
 
 	virtual std::string determine_language_from_keyboard_layout() {
-		
-		std::map<std::string, std::string> layout_to_languages = {
-			{"bd", "Bangla"}, {"us", "English"},
-			{"uk", "English"}, {"gb", "English"},
-			{"ara", "Arabic"}, {"cn", "Chinese"},
-			{"tw", "Chinese"}, {"de", "German"},
-			{"jp", "Japanese"}, {"ru", "Russian"},
-			{"es", "Spanish"}, {"se", "Swedish"},
-			{"fi", "Finnish"}, {"kr", "Korean"},
-			{"pk", "Urdu"}, {"fr", "French"},
-			{"gr", "Greek"}, {"ua", "Ukrainian"}
-		};
 
 		sp::popen proc ("setxkbmap", {"-print"});
 		proc.wait();
@@ -448,8 +452,8 @@ public:
 			}
 		}
 
-		if (layout_to_languages.count(kbd_layout) != 0) {
-			return layout_to_languages[kbd_layout];
+		if (KEYBOARD_LAYOUT_TO_LANGUAGES_MAP.count(kbd_layout) != 0) {
+			return KEYBOARD_LAYOUT_TO_LANGUAGES_MAP[kbd_layout];
 		} else {
 			std::cout << "Could not determine language from keyboard layout '" << kbd_layout << "'" << std::endl;
 			std::cout << "    Defaulting to English" << std::endl;

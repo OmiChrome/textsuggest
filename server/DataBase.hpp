@@ -18,7 +18,7 @@ public:
 	std::string fname;
 	json db = {};
 
-	void load(std::string fname) {
+	void load(std::string fname, std::string empty_init="{}") {
 		
 		this->fname = fname;
 		
@@ -29,7 +29,7 @@ public:
 		} else {
 			std::cout << "File '" << fname << "' does not exist or is inaccessible!" << std::endl;
 			std::cout << "    Creating empty '" << fname << "'." << std::endl;
-			db = json::parse("{}");
+			db = json::parse(empty_init);
 			write();	
 		}
 

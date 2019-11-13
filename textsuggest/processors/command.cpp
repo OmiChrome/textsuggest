@@ -12,6 +12,10 @@ int main(int argc, char ** argv) {
 	
 	std::vector<std::string> args(argv, argv+argc);
 
+	if (argc < 3) {
+		return 3;
+	}
+
 	std::string op = args[1];
 	std::string text = args[2];
 
@@ -30,8 +34,13 @@ int main(int argc, char ** argv) {
 		} else {
 			shell = env_shell;
 		}
-		sp::popen proc (shell, {"-c", "--", text});
-		std::cout << proc.stdout().rdbuf();
+		try {
+			sp::popen proc (shell, {"-c", "--", text});
+			std::cout << proc.stdout().rdbuf();
+		}
+		catch {
+			// if command fails do nothing
+		}
 
 	}
 	
