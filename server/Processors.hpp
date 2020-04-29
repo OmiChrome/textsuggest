@@ -12,9 +12,9 @@
 #include <sys/types.h>
 
 #include "Files.hpp"
-#include "../lib/subprocess.hpp"
+#include "../lib/subprocess2.hpp"
 
-namespace sp = subprocess;
+namespace sp2 = subprocess2;
 
 namespace Processors {
 
@@ -50,20 +50,15 @@ std::map<std::string, std::string> find_processors() {
 
 bool matches(std::string processor_file, std::string text) {
 
-	sp::popen proc (processor_file, {"matches", text});
-	int retcode = proc.wait();
-	return (retcode == 0);
+	auto p = sp2::Popen({processor_file, "matches", text}, sp2::shell{false});
+	return (p.wait() == 0);
 
 }
 
 std::string process(std::string processor_file, std::string text) {
 
-	sp::popen proc (processor_file, {"process", text});
-	std::string result (std::istreambuf_iterator<char>(proc.stdout()), {});
-
-	if (result.substr(result.length()-1, result.length()) == "\n") {
-		result.pop_back();
-	}
+	auto p = sp2::check_output({processor_file, "process", text}, sp2::shell{false});
+	std::string result (p.buf.data());
 
 	return result;
 }

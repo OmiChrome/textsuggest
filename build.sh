@@ -67,7 +67,7 @@ cd textsuggest/processors
 
 for processor in "command" "math_expression"; do
 	echo "g++ -Ofast -std=c++14 $processor.cpp -o $processor"
-	g++ -Ofast "$processor.cpp" -o "$processor"
+	g++ -lpthread -Ofast "$processor.cpp" -o "$processor"
 	mv "$processor" "../../bin/$processor"
 done
 

@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 
+set -e
+
 build=true
 
 case "$1" in

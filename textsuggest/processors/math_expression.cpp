@@ -3,8 +3,9 @@
 #include <sstream>
 
 #include "../../lib/subprocess.hpp"
+#include "../../lib/subprocess2.hpp"
 
-namespace sp = subprocess;
+namespace sp2 = subprocess2;
 
 int main(int argc, char ** argv) {
 	
@@ -28,8 +29,8 @@ int main(int argc, char ** argv) {
 		std::string python_cmd = "from math import *;print(";
 		python_cmd += text + ")";
 		std::cerr << python_cmd << std::endl;
-		sp::popen proc ("python3", {"-c", python_cmd});
-		std::cout << proc.stdout().rdbuf();
+		auto p = sp2::check_output({"python3", "-c", python_cmd});
+		std::cout << p.buf.data();
 	}
 	
 	return 0;

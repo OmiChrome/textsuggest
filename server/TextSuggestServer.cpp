@@ -23,7 +23,9 @@ extern "C" {
 #include "../lib/fts.hpp"
 #include "../lib/json.hpp"
 #include "../lib/prettyprint.hpp"
+#include "../lib/subprocess2.hpp"
 
+namespace sp2 = subprocess2;
 using json = nlohmann::json;
 
 Files files = Files();
@@ -431,9 +433,13 @@ public:
 
 	virtual std::string determine_language_from_keyboard_layout() {
 
-		sp::popen proc ("setxkbmap", {"-print"});
-		proc.wait();
-		std::string stdout (std::istreambuf_iterator<char>(proc.stdout()), {});
+		// sp::popen proc ("setxkbmap", {"-print"});
+		// proc.wait();
+		// std::string stdout (std::istreambuf_iterator<char>(proc.stdout()), {});
+		// std::stringstream stdout_stream (stdout);
+
+		auto p = sp2::check_output({"setxkbmap", "-print"}, sp2::shell{false});
+		std::string stdout (p.buf.data());
 		std::stringstream stdout_stream (stdout);
 
 		std::string line;

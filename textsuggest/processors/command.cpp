@@ -4,9 +4,9 @@
 
 #include <cstdlib>
 
-#include "../../lib/subprocess.hpp"
+#include "../../lib/subprocess2.hpp"
 
-namespace sp = subprocess;
+namespace sp2 = subprocess2;
 
 int main(int argc, char ** argv) {
 	
@@ -27,18 +27,11 @@ int main(int argc, char ** argv) {
 		}
 	} else if (op == "process") {
 		text.erase(0, 1);
-		std::string shell;
-		const char * env_shell = std::getenv("SHELL");
-		if (env_shell == NULL) {
-			shell = "sh";
-		} else {
-			shell = env_shell;
-		}
 		try {
-			sp::popen proc (shell, {"-c", "--", text});
-			std::cout << proc.stdout().rdbuf();
+			auto p = sp2::check_output({text}, sp2::shell{true});
+			std::cout << p.buf.data();
 		}
-		catch {
+		catch (std::exception) {
 			// if command fails do nothing
 		}
 
