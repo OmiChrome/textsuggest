@@ -45,8 +45,18 @@ void quarantine(const QString &path)
     QFile::rename(path, backup);
 }
 
+QString &failingWritePath()
+{
+    static QString path;
+    return path;
+}
+
 bool writeJson(const QString &path, const QJsonValue &value, QString &error)
 {
+    if (!failingWritePath().isEmpty() && path == failingWritePath()) {
+        error = QStringLiteral("cannot write %1: injected failure").arg(path);
+        return false;
+    }
     QSaveFile file(path);
     if (!file.open(QIODevice::WriteOnly)) {
         error = QStringLiteral("cannot write %1: %2").arg(path, file.errorString());
@@ -253,6 +263,13 @@ bool Data::save(QString *error)
     m_pending.clear();
     return true;
 }
+
+namespace testing {
+void failWritesTo(const QString &path)
+{
+    failingWritePath() = path;
+}
+} // namespace testing
 
 QString Data::expansionFor(const QString &word) const
 {

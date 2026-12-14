@@ -23,4 +23,10 @@ struct ProcessResult {
 ProcessResult runProcess(const QString &program, const QStringList &args, int timeoutMs,
                          const QString &workingDir = {}, const QByteArray *input = nullptr);
 
+namespace testing {
+// Called by runProcess after the child starts and before its group is recorded,
+// so a test can deliver a signal in exactly that window.
+void setRegistrationHook(void (*hook)());
+} // namespace testing
+
 } // namespace ts

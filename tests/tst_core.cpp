@@ -559,6 +559,35 @@ printf '%s\n' "$2" | sed 's/^shout://' | tr a-z A-Z
         QVERIFY(check.isIgnored("noise"));
     }
 
+    void data_partialCommitKeepsOnlyUnwrittenChanges()
+    {
+        QTemporaryDir tmp;
+        const Paths p = pathsIn(tmp.path());
+        QDir().mkpath(p.configDir);
+        Data d(p);
+        d.load();
+        d.recordUse("alpha");
+        d.ignore("noise");
+
+        testing::failWritesTo(p.ignoreFile);  // history writes, then the ignore write fails
+        QString error;
+        QVERIFY(!d.save(&error));
+        QVERIFY(!error.isEmpty());
+        {
+            Data disk(p);  // the history write happened before the ignore write failed
+            disk.load();
+            QCOMPARE(disk.historyCount("alpha"), 1);
+        }
+        QVERIFY(d.isIgnored("noise"));
+
+        testing::failWritesTo({});
+        QVERIFY(d.save());  // retries only the ignore
+        Data check(p);
+        check.load();
+        QCOMPARE(check.historyCount("alpha"), 1);  // the committed use was not replayed
+        QVERIFY(check.isIgnored("noise"));
+    }
+
     void data_saveWaitsForOtherSaverAndKeepsChanges()
     {
         QTemporaryDir tmp;

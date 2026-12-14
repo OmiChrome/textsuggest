@@ -62,4 +62,10 @@ private:
     QString m_lastError;
 };
 
+namespace testing {
+// Makes every write of this exact path fail (empty: none), to test partial saves.
+// Permissions cannot do it reliably: tests may run as root.
+void failWritesTo(const QString &path);
+} // namespace testing
+
 } // namespace ts

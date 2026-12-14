@@ -71,7 +71,11 @@ if(TEXTSUGGEST_BUILD_TESTS)
     target_link_libraries(tst_ui PRIVATE tscore Qt6::Test Qt6::Widgets Qt6::Network)
     target_compile_definitions(tst_ui PRIVATE TEXTSUGGEST_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/data")
 
+    add_executable(signal_race tests/signal_race.cpp)
+    target_link_libraries(signal_race PRIVATE tscore)
+
     add_test(NAME core COMMAND tst_core)
+    add_test(NAME signal_race COMMAND bash ${CMAKE_SOURCE_DIR}/tests/signal_race.sh $<TARGET_FILE:signal_race>)
     add_test(NAME ui COMMAND tst_ui)
     set_tests_properties(core ui PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
