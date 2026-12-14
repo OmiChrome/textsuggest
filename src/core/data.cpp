@@ -148,27 +148,44 @@ void Data::load()
     // m_pending is kept: changes a failed save could not write yet are replayed
     // onto the fresh state below and written by the next save.
 
-    QJsonDocument doc;
-    QString error;
-    if (!readJson(m_paths.customWordsFile, doc, error)) {
-        quarantine(m_paths.customWordsFile);
+    // Reads one file; a corrupt one is moved aside, but only under the save lock and
+    // after reading it again there, so a valid file that another TextSuggest wrote
+    // meanwhile (it saves under the same lock) is used, never moved away.
+    const auto loadFile = [this](const QString &path, const auto &read) {
+        QString error;
+        if (read(error))
+            return;
+        QLockFile lock(m_paths.configDir + QStringLiteral("/.save.lock"));
+        if (!lock.tryLock(3000)) {
+            m_lastError = error;  // left in place; tried again on the next load
+            return;
+        }
+        if (read(error))
+            return;
+        quarantine(path);
         m_lastError = error;
-    } else {
+    };
+
+    loadFile(m_paths.customWordsFile, [this](QString &error) {
+        m_custom.clear();
+        QJsonDocument doc;
+        if (!readJson(m_paths.customWordsFile, doc, error))
+            return false;
         const QJsonObject obj = doc.object();
         for (auto it = obj.constBegin(); it != obj.constEnd(); ++it) {
             if (!it.key().isEmpty() && it.value().isString())
                 m_custom.insert(it.key(), it.value().toString());
         }
-    }
-
-    if (!readHistory(m_paths.historyFile, m_history, error)) {
-        quarantine(m_paths.historyFile);
-        m_lastError = error;
-    }
-    if (!readIgnored(m_paths.ignoreFile, m_ignored, error)) {
-        quarantine(m_paths.ignoreFile);
-        m_lastError = error;
-    }
+        return true;
+    });
+    loadFile(m_paths.historyFile, [this](QString &error) {
+        m_history.clear();
+        return readHistory(m_paths.historyFile, m_history, error);
+    });
+    loadFile(m_paths.ignoreFile, [this](QString &error) {
+        m_ignored.clear();
+        return readIgnored(m_paths.ignoreFile, m_ignored, error);
+    });
     for (const Change &c : std::as_const(m_pending)) {
         switch (c.kind) {
         case Change::Use: ++m_history[c.word]; break;
@@ -244,9 +261,11 @@ bool Data::save(QString *error)
                 *error = err;
             return false;  // nothing written yet: keep the whole queue
         }
-        m_pending.removeIf([](const Change &c) { return c.kind != Change::Ignore; });
-        m_history = history;
     }
+    // History is now as replayed (written, or already so: forgetting an absent word).
+    // Drop those changes, so a retry cannot replay them over someone's newer use.
+    m_pending.removeIf([](const Change &c) { return c.kind != Change::Ignore; });
+    m_history = history;
     if (ignoreChanged) {
         QStringList sorted(ignored.cbegin(), ignored.cend());
         sorted.sort();

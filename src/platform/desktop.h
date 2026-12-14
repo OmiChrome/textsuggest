@@ -28,6 +28,9 @@ struct Backend {
 struct Invocation {
     QString program;  // empty means "not supported by this backend"
     QStringList args;
+    // The text, given on stdin and never as an argument: arguments are visible to
+    // anyone on the machine in /proc/<pid>/cmdline, and expansions can be private.
+    QByteArray input = {};
 };
 
 // Pure builders, so the exact commands can be tested without a display.

@@ -121,7 +121,7 @@ int stepTimeoutMs(const Invocation &step)
 {
     // A fixed limit would cut long text off half-way: allow the time the tool
     // needs per character on top of a base for start-up.
-    qsizetype chars = 0;
+    qsizetype chars = QString::fromUtf8(step.input).size();
     for (const QString &a : step.args)
         chars += a.size();
     return 5000 + int(qMin<qsizetype>(chars, 100000)) * (kYdotoolKeyDelayMs + kYdotoolKeyHoldMs + 10);
@@ -136,15 +136,16 @@ QList<Invocation> typeInvocations(const Backend &backend, const QString &text)
     if (needsPaste(backend, text)) {
         if (!backend.canPaste)
             return steps;  // refuse rather than type a mangled prefix
-        steps.append({QStringLiteral("wl-copy"), {QStringLiteral("--"), text}});
+        steps.append({QStringLiteral("wl-copy"), {QStringLiteral("--type"), QStringLiteral("text/plain;charset=utf-8")},
+                      text.toUtf8()});
         steps.append({QStringLiteral("ydotool"),
                       {QStringLiteral("key"), QStringLiteral("%1:1").arg(kKeyLeftCtrl), QStringLiteral("%1:1").arg(kKeyV),
                        QStringLiteral("%1:0").arg(kKeyV), QStringLiteral("%1:0").arg(kKeyLeftCtrl)}});
         return steps;
     }
 
-    // Newlines become Return key presses; everything else is typed as text.
-    // The "--" stops option parsing, so text beginning with "-" is typed too.
+    // Newlines become Return key presses; everything else is typed as text, read
+    // from stdin (so text beginning with "-" is typed too, and stays out of argv).
     const QStringList lines = QString(text).replace(QLatin1String("\r\n"), QLatin1String("\n"))
                                   .split(QLatin1Char('\n'));
     for (int i = 0; i < lines.size(); ++i) {
@@ -171,7 +172,7 @@ QList<Invocation> typeInvocations(const Backend &backend, const QString &text)
 
         switch (backend.typer) {
         case Typer::Wtype:
-            steps.append({QStringLiteral("wtype"), {QStringLiteral("--"), lines.at(i)}});
+            steps.append({QStringLiteral("wtype"), {QStringLiteral("-")}, lines.at(i).toUtf8()});
             break;
         case Typer::Ydotool:
             // --escape=0: type "\n" or "\x41" literally instead of interpreting them.
@@ -179,12 +180,14 @@ QList<Invocation> typeInvocations(const Backend &backend, const QString &text)
             steps.append({QStringLiteral("ydotool"),
                           {QStringLiteral("type"), QStringLiteral("--key-delay=%1").arg(kYdotoolKeyDelayMs),
                            QStringLiteral("--key-hold=%1").arg(kYdotoolKeyHoldMs), QStringLiteral("--escape=0"),
-                           QStringLiteral("--"), lines.at(i)}});
+                           QStringLiteral("--file"), QStringLiteral("-")},
+                          lines.at(i).toUtf8()});
             break;
         case Typer::Xdotool:
             steps.append({QStringLiteral("xdotool"),
-                          {QStringLiteral("type"), QStringLiteral("--clearmodifiers"), QStringLiteral("--"),
-                           lines.at(i)}});
+                          {QStringLiteral("type"), QStringLiteral("--clearmodifiers"), QStringLiteral("--file"),
+                           QStringLiteral("-")},
+                          lines.at(i).toUtf8()});
             break;
         case Typer::None:
             break;
@@ -359,7 +362,8 @@ bool typeText(const Backend &backend, const QString &text, QString *error)
 
     QString why;
     for (const Invocation &step : steps) {
-        const ProcessResult r = runProcess(step.program, step.args, stepTimeoutMs(step));
+        const ProcessResult r = runProcess(step.program, step.args, stepTimeoutMs(step), {},
+                                           step.input.isNull() ? nullptr : &step.input);
         if (!r.ok()) {
             why = QStringLiteral("%1 failed").arg(step.program);
             if (!r.error.isEmpty())
@@ -390,7 +394,8 @@ bool run(const Invocation &invocation, int timeoutMs)
 {
     if (invocation.program.isEmpty())
         return false;
-    return runProcess(invocation.program, invocation.args, timeoutMs).ok();
+    return runProcess(invocation.program, invocation.args, timeoutMs, {},
+                      invocation.input.isNull() ? nullptr : &invocation.input).ok();
 }
 
 QString readPrimarySelection(const Backend &backend)

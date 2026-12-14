@@ -16,6 +16,9 @@
 #include <QLockFile>
 #include <QTemporaryDir>
 
+#include <future>
+#include <thread>
+
 using namespace ts;
 
 namespace {
@@ -63,7 +66,7 @@ struct FakeClipboard {
         writeFile(tmp.path() + "/bin/wl-copy",
                   ("#!/bin/sh\nS='" + s + "'\n"
                    "if [ \"$1\" = --clear ]; then rm -f \"$S/type\" \"$S/data\"; exit 0; fi\n"
-                   "if [ \"$1\" = --type ]; then printf '%s' \"$2\" > \"$S/type\"; cat > \"$S/data\"; exit 0; fi\n"
+                   "if [ \"$1\" = --type ]; then printf '%s' \"$2\" > \"$S/type\"; cat > \"$S/data\"; touch \"$S/pasted\"; exit 0; fi\n"
                    "printf 'text/plain;charset=utf-8' > \"$S/type\"; printf '%s' \"$2\" > \"$S/data\"; touch \"$S/pasted\"\n").toUtf8(), true);
         writeFile(tmp.path() + "/bin/ydotool",
                   ("#!/bin/sh\nS='" + s + "'\necho \"$*\" >> \"$S/ydotool.log\"\n"
@@ -592,6 +595,65 @@ printf '%s\n' "$2" | sed 's/^shout://' | tr a-z A-Z
         QVERIFY(check.isIgnored("noise"));
     }
 
+    void data_retriedSaveDoesNotForgetANewerUse()
+    {
+        QTemporaryDir tmp;
+        const Paths p = pathsIn(tmp.path());
+        QDir().mkpath(p.configDir);
+        Data d(p);
+        d.load();
+        d.forget("alpha");  // not in history: nothing to write, already satisfied
+        d.ignore("noise");
+        testing::failWritesTo(p.ignoreFile);
+        QVERIFY(!d.save());
+        testing::failWritesTo({});
+
+        Data other(p);  // another TextSuggest uses "alpha" afterwards
+        other.load();
+        other.recordUse("alpha");
+        QVERIFY(other.save());
+
+        QVERIFY(d.save());  // the retry writes the ignore only
+        Data check(p);
+        check.load();
+        QCOMPARE(check.historyCount("alpha"), 1);  // the newer use survives
+        QVERIFY(check.isIgnored("noise"));
+    }
+
+    void data_corruptFileFixedByAnotherInstanceIsNotMovedAside()
+    {
+        QTemporaryDir tmp;
+        const Paths p = pathsIn(tmp.path());
+        writeFile(p.ignoreFile, "{ broken");
+
+        // Another TextSuggest holds the save lock and writes a valid file meanwhile.
+        std::promise<void> locked;
+        bool otherGotLock = false;
+        std::thread other([&] {
+            QLockFile lock(p.configDir + "/.save.lock");
+            otherGotLock = lock.tryLock(0);
+            locked.set_value();
+            QThread::msleep(300);
+            writeFile(p.ignoreFile, "[\"noise\"]");
+        });
+        locked.get_future().wait();
+
+        Data d(p);
+        d.load();  // reads the broken file, waits for the lock, reads again
+        other.join();
+        QVERIFY(otherGotLock);
+        QVERIFY(d.isIgnored("noise"));
+        QVERIFY(d.lastError().isEmpty());
+        QVERIFY(QFileInfo::exists(p.ignoreFile));  // still in use, not moved aside
+        QCOMPARE(QDir(p.configDir).entryList({"ignore.json.broken-*"}).size(), 0);
+
+        writeFile(p.ignoreFile, "{ broken");  // still corrupt under the lock: moved aside
+        Data again(p);
+        again.load();
+        QVERIFY(!again.lastError().isEmpty());
+        QCOMPARE(QDir(p.configDir).entryList({"ignore.json.broken-*"}).size(), 1);
+    }
+
     void data_saveWaitsForOtherSaverAndKeepsChanges()
     {
         QTemporaryDir tmp;
@@ -625,9 +687,12 @@ printf '%s\n' "$2" | sed 's/^shout://' | tr a-z A-Z
         const auto steps = desktop::typeInvocations(b, "one\n-two\n");
         QCOMPARE(steps.size(), 4);  // "one", Return, "-two", Return? (last line empty -> skipped)
         QCOMPARE(steps.at(0).program, QStringLiteral("wtype"));
-        QCOMPARE(steps.at(0).args, (QStringList{"--", "one"}));
+        QCOMPARE(steps.at(0).args, (QStringList{"-"}));  // the text is read from stdin
+        QCOMPARE(steps.at(0).input, QByteArray("one"));
         QCOMPARE(steps.at(1).args, (QStringList{"-k", "Return"}));
-        QCOMPARE(steps.at(2).args, (QStringList{"--", "-two"}));
+        QVERIFY(steps.at(1).input.isNull());
+        QCOMPARE(steps.at(2).args, (QStringList{"-"}));
+        QCOMPARE(steps.at(2).input, QByteArray("-two"));
         QCOMPARE(steps.at(3).args, (QStringList{"-k", "Return"}));
     }
 
@@ -642,7 +707,8 @@ printf '%s\n' "$2" | sed 's/^shout://' | tr a-z A-Z
 
         const auto crlf = desktop::typeInvocations(b, "a\r\nb");
         QCOMPARE(crlf.size(), 3);
-        QCOMPARE(crlf.at(0).args.last(), QStringLiteral("a"));
+        QCOMPARE(crlf.at(0).args, (QStringList{"type", "--clearmodifiers", "--file", "-"}));
+        QCOMPARE(crlf.at(0).input, QByteArray("a"));
     }
 
     void desktop_ydotoolPastesNonAscii()
@@ -653,22 +719,25 @@ printf '%s\n' "$2" | sed 's/^shout://' | tr a-z A-Z
         b.canPaste = true;
 
         QVERIFY(!desktop::needsPaste(b, "plain ascii\nline two"));
-        const auto hello = desktop::typeInvocations(b, "hello").first().args;
-        QVERIFY(hello.contains("--escape=0"));  // a literal "\n" in the text stays literal
-        QCOMPARE(hello.mid(hello.size() - 2), (QStringList{"--", "hello"}));
-        const auto plain = desktop::typeInvocations(b, QStringLiteral("a\\nb")).first().args;
-        QCOMPARE(plain.last(), QStringLiteral("a\\nb"));
+        const auto hello = desktop::typeInvocations(b, "hello").first();
+        QVERIFY(hello.args.contains("--escape=0"));  // a literal "\n" in the text stays literal
+        QCOMPARE(hello.args.mid(hello.args.size() - 2), (QStringList{"--file", "-"}));
+        QCOMPARE(hello.input, QByteArray("hello"));
+        QVERIFY(!hello.args.contains("hello"));  // never in argv, where anyone could read it
+        const auto plain = desktop::typeInvocations(b, QStringLiteral("a\\nb")).first();
+        QCOMPARE(plain.input, QByteArray("a\\nb"));
 
         // The timeout grows with the text, so long expansions are not cut off.
         const desktop::Invocation shortStep{"ydotool", {"type", "--", "hi"}};
-        const desktop::Invocation longStep{"ydotool", {"type", "--", QString(2000, QLatin1Char('a'))}};
+        const desktop::Invocation longStep{"ydotool", {"type", "--file", "-"}, QByteArray(2000, 'a')};
         QVERIFY(desktop::stepTimeoutMs(longStep) > desktop::stepTimeoutMs(shortStep) + 2000 * 20);
 
         QVERIFY(desktop::needsPaste(b, QStringLiteral("café")));
         const auto steps = desktop::typeInvocations(b, QStringLiteral("café 🙂"));
         QCOMPARE(steps.size(), 2);
         QCOMPARE(steps.at(0).program, QStringLiteral("wl-copy"));
-        QCOMPARE(steps.at(0).args, (QStringList{"--", QStringLiteral("café 🙂")}));
+        QCOMPARE(steps.at(0).args, (QStringList{"--type", "text/plain;charset=utf-8"}));
+        QCOMPARE(steps.at(0).input, QStringLiteral("café 🙂").toUtf8());
         QCOMPARE(steps.at(1).args, (QStringList{"key", "29:1", "47:1", "47:0", "29:0"}));  // Ctrl+V
 
         b.canPaste = false;  // no wl-clipboard: refuse instead of typing a mangled prefix
@@ -728,7 +797,9 @@ printf '%s\n' "$2" | sed 's/^shout://' | tr a-z A-Z
         QTemporaryDir tmp;
         const QString log = tmp.path() + "/argv.log";
         writeFile(tmp.path() + "/bin/wtype",
-                  ("#!/bin/sh\nfor a in \"$@\"; do printf '%s\\n' \"$a\"; done >> " + log + "\necho ---- >> " + log + "\n")
+                  ("#!/bin/sh\nfor a in \"$@\"; do printf '%s\\n' \"$a\"; done >> " + log +
+                   "\nif [ \"$1\" = - ]; then printf 'stdin:' >> " + log + "; cat >> " + log + "; echo >> " + log + "; fi"
+                   "\necho ---- >> " + log + "\n")
                       .toUtf8(),
                   true);
 
@@ -746,7 +817,7 @@ printf '%s\n' "$2" | sed 's/^shout://' | tr a-z A-Z
         QFile f(log);
         QVERIFY(f.open(QIODevice::ReadOnly));
         const QString recorded = QString::fromUtf8(f.readAll());
-        QCOMPARE(recorded, QStringLiteral("--\nhi there\n----\n-k\nReturn\n----\n--\nnext\n----\n"));
+        QCOMPARE(recorded, QStringLiteral("-\nstdin:hi there\n----\n-k\nReturn\n----\n-\nstdin:next\n----\n"));
     }
 
     void desktop_pasteRestoresImageClipboard()
