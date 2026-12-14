@@ -34,8 +34,11 @@ Optional: `sudo pacman -S libnotify` for error notifications.
 > on KDE Plasma. `ydotool` sends key events through the kernel (`/dev/uinput`) and works on any desktop.
 > It types ASCII directly; other text (é, ü, emoji, CJK) is pasted via the clipboard, which is then restored
 > (one format: the plain text, or an image if that is all there was; unless you copied something newer meanwhile).
-> If the clipboard holds a password from a password manager, cannot be read, or changes while it is being saved,
-> such text is not pasted at all. If the clipboard cannot be checked afterwards, it is left as is and you are told.
+> Such text is not pasted at all if the clipboard cannot be read, if its list of formats changes while it is being
+> saved, or if it holds a password marked as secret (`x-kde-passwordManagerHint`, which KeePassXC and some other
+> password managers set it). A password copied without that mark looks like any other text and is restored as such.
+> Something copied in the few milliseconds between saving and pasting, in the same formats, is not noticed and is
+> replaced. If the clipboard cannot be checked after pasting, it is left as is and you are told.
 > TextSuggest checks whether `wtype` works and uses it on compositors that support it (Sway, Hyprland).
 
 ### Other distributions
