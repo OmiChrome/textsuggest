@@ -1,0 +1,498 @@
+#include <QtTest>
+
+#include "app/cli.h"
+#include "core/data.h"
+#include "core/expansion.h"
+#include "core/fuzzy.h"
+#include "core/lexicon.h"
+#include "core/mathexpr.h"
+#include "core/suggester.h"
+#include "platform/desktop.h"
+
+#include <QDir>
+#include <QElapsedTimer>
+#include <QFile>
+#include <QTemporaryDir>
+
+using namespace ts;
+
+namespace {
+
+void writeFile(const QString &path, const QByteArray &content, bool executable = false)
+{
+    QDir().mkpath(QFileInfo(path).absolutePath());
+    QFile f(path);
+    QVERIFY(f.open(QIODevice::WriteOnly));
+    f.write(content);
+    f.close();
+    if (executable)
+        QVERIFY(QFile::setPermissions(path, QFile::permissions(path) | QFile::ExeOwner | QFile::ExeGroup));
+}
+
+Paths pathsIn(const QString &root)
+{
+    Paths p;
+    p.configDir = root + "/config";
+    p.customWordsFile = p.configDir + "/custom-words.json";
+    p.historyFile = p.configDir + "/history.json";
+    p.ignoreFile = p.configDir + "/ignore.json";
+    p.processorDirs = {p.configDir + "/processors"};
+    p.dictionaryDirs = {root + "/dict"};
+    return p;
+}
+
+} // namespace
+
+class TstCore : public QObject {
+    Q_OBJECT
+
+private slots:
+    void initTestCase()
+    {
+        qputenv("QT_QPA_PLATFORM", "offscreen");
+    }
+
+    // ---- fuzzy matching -------------------------------------------------
+
+    void fuzzy_emptyPatternMatchesEverything()
+    {
+        QCOMPARE(fuzzyScore(QString(), QStringLiteral("anything")).value_or(-1), 0);
+    }
+
+    void fuzzy_subsequenceOnly()
+    {
+        QVERIFY(fuzzyScore(QStringLiteral("inting"), QStringLiteral("interesting")).has_value());
+        QVERIFY(!fuzzyScore(QStringLiteral("xyz"), QStringLiteral("interesting")).has_value());
+        QVERIFY(!fuzzyScore(QStringLiteral("tt"), QStringLiteral("t")).has_value());
+    }
+
+    void fuzzy_isCaseInsensitive()
+    {
+        QVERIFY(fuzzyScore(QStringLiteral("HELLO"), QStringLiteral("hello")).has_value());
+        QVERIFY(fuzzyScore(QStringLiteral("ünïcode"), QStringLiteral("ÜNÏCODE")).has_value());
+    }
+
+    void fuzzy_prefixAndConsecutiveRankHigher()
+    {
+        const int prefix = fuzzyScore(QStringLiteral("cat"), QStringLiteral("catalog")).value();
+        const int scattered = fuzzyScore(QStringLiteral("cat"), QStringLiteral("concatenate")).value();
+        QVERIFY(prefix > scattered);
+    }
+
+    void fuzzy_handlesNonLatinText()
+    {
+        QVERIFY(fuzzyScore(QStringLiteral("বা"), QStringLiteral("বাংলা")).has_value());
+    }
+
+    // ---- math -------------------------------------------------------------
+
+    void math_basicsAndPrecedence()
+    {
+        QCOMPARE(math::format(math::evaluate("2 + 3 * 4").value), QStringLiteral("14"));
+        QCOMPARE(math::format(math::evaluate("(2 + 3) * 4").value), QStringLiteral("20"));
+        QCOMPARE(math::format(math::evaluate("10 % 4").value), QStringLiteral("2"));
+        QCOMPARE(math::format(math::evaluate("7 / 2").value), QStringLiteral("3.5"));
+    }
+
+    void math_powerRules()
+    {
+        QCOMPARE(math::format(math::evaluate("2^3^2").value), QStringLiteral("512"));
+        QCOMPARE(math::format(math::evaluate("2**3").value), QStringLiteral("8"));
+        QCOMPARE(math::format(math::evaluate("-2^2").value), QStringLiteral("-4"));
+    }
+
+    void math_functionsAndConstants()
+    {
+        QCOMPARE(math::format(math::evaluate("sqrt(25)").value), QStringLiteral("5"));
+        QCOMPARE(math::format(math::evaluate("min(3, 1, 2)").value), QStringLiteral("1"));
+        QCOMPARE(math::format(math::evaluate("max(3,1,2)").value), QStringLiteral("3"));
+        QCOMPARE(math::format(math::evaluate("2e3").value), QStringLiteral("2000"));
+        QVERIFY(qAbs(math::evaluate("pi").value - 3.14159265358979) < 1e-12);
+    }
+
+    void math_errorsAreReported()
+    {
+        QVERIFY(!math::evaluate("").ok);
+        QVERIFY(!math::evaluate("1 / 0").ok);
+        QVERIFY(!math::evaluate("sqrt(-1)").ok);
+        QVERIFY(!math::evaluate("(1 + 2").ok);
+        QVERIFY(!math::evaluate("1.2.3").ok);
+        QVERIFY(!math::evaluate("foo").ok);
+        QVERIFY(!math::evaluate("sqrt()").ok);
+        QVERIFY(!math::evaluate("1 +").ok);
+        QVERIFY(!math::evaluate("1; import os").ok);
+    }
+
+    void math_deepNestingDoesNotCrash()
+    {
+        QString deep;
+        for (int i = 0; i < 300; ++i)
+            deep += '(';
+        deep += '1';
+        for (int i = 0; i < 300; ++i)
+            deep += ')';
+        const math::Result r = math::evaluate(deep);
+        QVERIFY(!r.ok);
+        QVERIFY(r.error.contains("nested"));
+    }
+
+    void math_formatting()
+    {
+        QCOMPARE(math::format(-0.0), QStringLiteral("0"));
+        QCOMPARE(math::format(0.1 + 0.2), QStringLiteral("0.3"));
+        QCOMPARE(math::format(1e20), QStringLiteral("1e+20"));
+    }
+
+    // ---- data files -------------------------------------------------------
+
+    void data_roundTripsAndKeepsOriginalFormat()
+    {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        Data d(pathsIn(tmp.path()));
+        d.load();
+        QVERIFY(d.lastError().isEmpty());
+        QCOMPARE(d.customWords().size(), 0);
+
+        writeFile(pathsIn(tmp.path()).customWordsFile.toUtf8(), R"({"brb": "be right back"})");
+        d.load();
+        QCOMPARE(d.expansionFor("brb"), QStringLiteral("be right back"));
+        QCOMPARE(d.expansionFor("other"), QStringLiteral("other"));
+
+        d.recordUse("hello");
+        d.recordUse("hello");
+        d.ignore("spam");
+        QVERIFY(d.save());
+
+        Data reloaded(pathsIn(tmp.path()));
+        reloaded.load();
+        QCOMPARE(reloaded.historyCount("hello"), 2);
+        QVERIFY(reloaded.isIgnored("spam"));
+        QCOMPARE(reloaded.expansionFor("brb"), QStringLiteral("be right back"));
+    }
+
+    void data_corruptFileIsQuarantined()
+    {
+        QTemporaryDir tmp;
+        const Paths p = pathsIn(tmp.path());
+        writeFile(p.historyFile.toUtf8(), "{not json");
+
+        Data d(p);
+        d.load();
+        QVERIFY(!d.lastError().isEmpty());
+        QCOMPARE(d.historyCount("anything"), 0);
+        QVERIFY(!QFile::exists(p.historyFile));
+        QVERIFY(!QDir(p.configDir).entryList({"history.json.broken-*"}).isEmpty());
+    }
+
+    void data_wrongShapeIsIgnoredSafely()
+    {
+        QTemporaryDir tmp;
+        const Paths p = pathsIn(tmp.path());
+        writeFile(p.customWordsFile.toUtf8(), R"({"ok": "yes", "bad": 42, "": "empty key"})");
+        writeFile(p.ignoreFile.toUtf8(), R"(["a", 1, null, "b"])");
+
+        Data d(p);
+        d.load();
+        QCOMPARE(d.customWords().size(), 1);
+        QVERIFY(d.isIgnored("a"));
+        QVERIFY(d.isIgnored("b"));
+        QVERIFY(!d.isIgnored("1"));
+    }
+
+    // ---- dictionaries and suggestions ----------------------------------
+
+    void lexicon_loadsDedupedWordsAndIgnoresComments()
+    {
+        QTemporaryDir tmp;
+        const Paths p = pathsIn(tmp.path());
+        writeFile(p.dictionaryDirs.first() + "/English.txt", "apple\n\n  apple  \n# comment\nbanana\r\n");
+
+        Lexicon lex(p.dictionaryDirs);
+        QCOMPARE(lex.canonical("ENGLISH"), QStringLiteral("English"));
+        QCOMPARE(lex.canonical("Klingon"), QString());
+        QCOMPARE(lex.words("English"), (QStringList{"apple", "banana"}));
+        QCOMPARE(lex.words("Missing").size(), 0);
+    }
+
+    void suggest_rankingPrefersCustomAndHistory()
+    {
+        QTemporaryDir tmp;
+        const Paths p = pathsIn(tmp.path());
+        writeFile(p.dictionaryDirs.first() + "/English.txt", "interesting\nintegral\n");
+        writeFile(p.customWordsFile.toUtf8(), R"({"inte": "international"})");
+
+        Data d(p);
+        d.load();
+        Lexicon lex(p.dictionaryDirs);
+
+        SuggestRequest req;
+        req.query = "inte";
+        req.languages = {"English"};
+        const QList<Suggestion> s = suggest(d, lex, req);
+        QVERIFY(s.size() >= 3);
+        QCOMPARE(s.first().word, QStringLiteral("inte"));
+        QVERIFY(s.first().custom);
+        QCOMPARE(s.first().expansion, QStringLiteral("international"));
+
+        d.recordUse("integral");
+        d.recordUse("integral");
+        const QList<Suggestion> withHistory = suggest(d, lex, req);
+        QCOMPARE(withHistory.at(1).word, QStringLiteral("integral"));
+    }
+
+    void suggest_ignoredAndCustomOnlyAndEmptyQuery()
+    {
+        QTemporaryDir tmp;
+        const Paths p = pathsIn(tmp.path());
+        writeFile(p.dictionaryDirs.first() + "/English.txt", "alpha\nbeta\ngamma\n");
+        writeFile(p.customWordsFile.toUtf8(), R"({"sig": "Regards"})");
+
+        Data d(p);
+        d.load();
+        d.ignore("beta");
+        Lexicon lex(p.dictionaryDirs);
+
+        SuggestRequest req;
+        req.languages = {"English"};
+        QStringList words;
+        for (const Suggestion &s : suggest(d, lex, req))
+            words << s.word;
+        QVERIFY(!words.contains("beta"));
+        QCOMPARE(words.first(), QStringLiteral("sig"));  // custom words come first
+
+        req.customOnly = true;
+        req.query = "a";
+        for (const Suggestion &s : suggest(d, lex, req))
+            QVERIFY(s.custom);
+    }
+
+    void suggest_emptyQueryWithoutDictionaryIsEmptyNotCrash()
+    {
+        QTemporaryDir tmp;
+        Data d(pathsIn(tmp.path()));
+        d.load();
+        Lexicon lex({tmp.path() + "/nope"});
+        SuggestRequest req;
+        req.languages = {"English"};
+        QCOMPARE(suggest(d, lex, req).size(), 0);
+    }
+
+    void suggest_isFastEnoughForFullDictionary()
+    {
+        const QString dict = QStringLiteral(TEXTSUGGEST_TEST_DATA_DIR) + "/dictionaries";
+        Lexicon lex({dict});
+        QVERIFY(!lex.words("English").isEmpty());
+
+        QTemporaryDir tmp;
+        Data d(pathsIn(tmp.path()));
+        d.load();
+
+        SuggestRequest req;
+        req.query = "inting";
+        req.languages = {"English"};
+        QElapsedTimer timer;
+        timer.start();
+        const QList<Suggestion> s = suggest(d, lex, req);
+        const qint64 ms = timer.elapsed();
+        QVERIFY(!s.isEmpty());
+        QVERIFY2(ms < 200, qPrintable(QStringLiteral("suggest took %1 ms").arg(ms)));
+        qInfo("suggest over %lld words: %lld ms", static_cast<long long>(lex.words("English").size()),
+              static_cast<long long>(ms));
+    }
+
+    // ---- expansion -------------------------------------------------------
+
+    void expansion_mathCommandAndLiteral()
+    {
+        ExpandOptions eo;
+        eo.processorDirs = {};
+        QCOMPARE(expandText("= 2 + 3", eo).text, QStringLiteral("5"));
+        QCOMPARE(expandText("  = sqrt(16) ", eo).text, QStringLiteral("4"));
+        QCOMPARE(expandText("$ printf hello", eo).text, QStringLiteral("hello"));
+        QCOMPARE(expandText("plain text", eo).text, QStringLiteral("plain text"));
+        QVERIFY(!expandText("= 1/0", eo).ok);
+    }
+
+    void expansion_commandFailureAndTimeoutAreErrors()
+    {
+        ExpandOptions eo;
+        const Expansion failed = expandText("$ exit 3", eo);
+        QVERIFY(!failed.ok);
+        QVERIFY(failed.error.contains("failed"));
+        QVERIFY(expandText("$ printf ''", eo).ok);
+        QCOMPARE(expandText("$ printf ''", eo).text, QString());
+    }
+
+    void expansion_processingOffIsLiteral()
+    {
+        ExpandOptions eo;
+        eo.processing = false;
+        QCOMPARE(expandText("= 2 + 3", eo).text, QStringLiteral("= 2 + 3"));
+        QCOMPARE(expandText("$ echo no", eo).text, QStringLiteral("$ echo no"));
+    }
+
+    void expansion_previewDoesNotRunCommands()
+    {
+        ExpandOptions eo;
+        eo.mode = ExpandMode::Preview;
+        const Expansion e = expandText("$ touch /should/not/exist", eo);
+        QCOMPARE(e.kind, Expansion::Kind::Deferred);
+        QCOMPARE(expandText("= 6*7", eo).text, QStringLiteral("42"));
+    }
+
+    void expansion_externalProcessorProtocol()
+    {
+        QTemporaryDir tmp;
+        const QString dir = tmp.path() + "/processors";
+        // matches -> exit 0 only for "shout:" prefixes; process -> uppercases the rest.
+        writeFile(dir + "/shout",
+                  R"(#!/bin/sh
+if [ "$1" = matches ]; then case "$2" in shout:*) exit 0;; *) exit 1;; esac; fi
+printf '%s\n' "$2" | sed 's/^shout://' | tr a-z A-Z
+)",
+                  true);
+        ExpandOptions eo;
+        eo.processorDirs = {dir};
+        const Expansion e = expandText("shout:quiet", eo);
+        QCOMPARE(e.kind, Expansion::Kind::Processor);
+        QCOMPARE(e.text, QStringLiteral("QUIET"));
+        QCOMPARE(expandText("nothing", eo).text, QStringLiteral("nothing"));
+    }
+
+    void expansion_findProcessorsFirstDirWins()
+    {
+        QTemporaryDir tmp;
+        writeFile(tmp.path() + "/a/tool", "x", true);
+        writeFile(tmp.path() + "/b/tool", "y", true);
+        writeFile(tmp.path() + "/b/notexec", "z", false);
+        const QMap<QString, QString> found = findProcessors({tmp.path() + "/a", tmp.path() + "/b"});
+        QCOMPARE(found.size(), 1);
+        QVERIFY(found.value("tool").startsWith(tmp.path() + "/a/"));
+    }
+
+    // ---- desktop backend --------------------------------------------------
+
+    void desktop_typeInvocationsForWtype()
+    {
+        desktop::Backend b;
+        b.session = desktop::Session::Wayland;
+        b.typer = desktop::Typer::Wtype;
+
+        const auto steps = desktop::typeInvocations(b, "one\n-two\n");
+        QCOMPARE(steps.size(), 4);  // "one", Return, "-two", Return? (last line empty -> skipped)
+        QCOMPARE(steps.at(0).program, QStringLiteral("wtype"));
+        QCOMPARE(steps.at(0).args, (QStringList{"--", "one"}));
+        QCOMPARE(steps.at(1).args, (QStringList{"-k", "Return"}));
+        QCOMPARE(steps.at(2).args, (QStringList{"--", "-two"}));
+        QCOMPARE(steps.at(3).args, (QStringList{"-k", "Return"}));
+    }
+
+    void desktop_typeInvocationsEdgeCases()
+    {
+        desktop::Backend none;
+        QVERIFY(desktop::typeInvocations(none, "anything").isEmpty());
+
+        desktop::Backend b;
+        b.typer = desktop::Typer::Xdotool;
+        QVERIFY(desktop::typeInvocations(b, "").isEmpty());
+
+        const auto crlf = desktop::typeInvocations(b, "a\r\nb");
+        QCOMPARE(crlf.size(), 3);
+        QCOMPARE(crlf.at(0).args.last(), QStringLiteral("a"));
+    }
+
+    void desktop_selectionCommands()
+    {
+        desktop::Backend wl;
+        wl.session = desktop::Session::Wayland;
+        wl.canReadSelection = true;
+        QCOMPARE(desktop::readSelectionInvocation(wl).program, QStringLiteral("wl-paste"));
+        QVERIFY(desktop::readSelectionInvocation(wl).args.contains("--primary"));
+
+        desktop::Backend x11;
+        x11.session = desktop::Session::X11;
+        x11.canReadSelection = true;
+        QCOMPARE(desktop::readSelectionInvocation(x11).program, QStringLiteral("xclip"));
+
+        desktop::Backend nothing;
+        QVERIFY(desktop::readSelectionInvocation(nothing).program.isEmpty());
+        QVERIFY(desktop::selectPreviousWordInvocation(nothing).program.isEmpty());
+    }
+
+    void desktop_sanitizeSelection()
+    {
+        QCOMPARE(desktop::sanitizeSelection("  hello  \nsecond"), QStringLiteral("hello"));
+        QCOMPARE(desktop::sanitizeSelection("\n\n  \n"), QString());
+        QCOMPARE(desktop::sanitizeSelection(QString(500, QLatin1Char('x'))).size(), 200);
+    }
+
+    void desktop_layoutsToLanguages()
+    {
+        QCOMPARE(desktop::languagesForLayouts({"us", "bd", "us", "xx"}),
+                 (QStringList{"English", "Bangla"}));
+        QVERIFY(desktop::languagesForLayouts({}).isEmpty());
+    }
+
+    void desktop_runExecutesFakeWtypeWithExactArguments()
+    {
+        // A fake wtype on PATH records its argv, which proves the whole path:
+        // builder -> QProcess -> program.
+        QTemporaryDir tmp;
+        const QString log = tmp.path() + "/argv.log";
+        writeFile(tmp.path() + "/bin/wtype",
+                  ("#!/bin/sh\nfor a in \"$@\"; do printf '%s\\n' \"$a\"; done >> " + log + "\necho ---- >> " + log + "\n")
+                      .toUtf8(),
+                  true);
+
+        const QByteArray oldPath = qgetenv("PATH");
+        qputenv("PATH", (tmp.path() + "/bin:" + oldPath).toUtf8());
+
+        desktop::Backend b;
+        b.session = desktop::Session::Wayland;
+        b.typer = desktop::Typer::Wtype;
+        for (const auto &step : desktop::typeInvocations(b, "hi there\nnext")) {
+            QVERIFY(desktop::run(step));
+        }
+        qputenv("PATH", oldPath);
+
+        QFile f(log);
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        const QString recorded = QString::fromUtf8(f.readAll());
+        QCOMPARE(recorded, QStringLiteral("--\nhi there\n----\n-k\nReturn\n----\n--\nnext\n----\n"));
+    }
+
+    // ---- command line -----------------------------------------------------
+
+    void cli_parsesOptions()
+    {
+        const Command c = parseCommandLine({"--word", "hel", "--language=English", "-l", "Bangla",
+                                            "--no-history", "--no-processing", "--stdout"});
+        QCOMPARE(c.mode, Command::Mode::Show);
+        QCOMPARE(c.options.word, QStringLiteral("hel"));
+        QCOMPARE(c.options.languages, (QStringList{"English", "Bangla"}));
+        QVERIFY(!c.options.history);
+        QVERIFY(!c.options.processing);
+        QVERIFY(c.options.printOnly);
+    }
+
+    void cli_positionalWordAndModes()
+    {
+        QCOMPARE(parseCommandLine({"hel"}).options.word, QStringLiteral("hel"));
+        QCOMPARE(parseCommandLine({"--daemon"}).mode, Command::Mode::Daemon);
+        QCOMPARE(parseCommandLine({"--quit"}).mode, Command::Mode::Quit);
+        QCOMPARE(parseCommandLine({"--install-autostart"}).mode, Command::Mode::InstallAutostart);
+        QCOMPARE(parseCommandLine({"--help"}).mode, Command::Mode::Help);
+        QCOMPARE(parseCommandLine({"--version"}).mode, Command::Mode::Version);
+    }
+
+    void cli_rejectsUnknownOptions()
+    {
+        const Command c = parseCommandLine({"--definitely-not-an-option"});
+        QCOMPARE(c.mode, Command::Mode::Error);
+        QVERIFY(!c.text.isEmpty());
+    }
+};
+
+QTEST_APPLESS_MAIN(TstCore)
+#include "tst_core.moc"

@@ -1,0 +1,61 @@
+#include "core/suggester.h"
+
+#include "core/fuzzy.h"
+
+#include <algorithm>
+
+#include <QSet>
+
+namespace ts {
+
+QList<Suggestion> suggest(const Data &data, Lexicon &lexicon, const SuggestRequest &request)
+{
+    const QString query = request.query.trimmed();
+    QList<Suggestion> out;
+    QSet<QString> seen;
+
+    auto consider = [&](const QString &word, bool custom) {
+        if (word.isEmpty() || seen.contains(word) || data.isIgnored(word))
+            return;
+
+        int base = 0;
+        if (!query.isEmpty()) {
+            const std::optional<int> score = fuzzyScore(query, word);
+            if (!score)
+                return;
+            base = *score;
+        }
+
+        seen.insert(word);
+        Suggestion s;
+        s.word = word;
+        s.custom = custom;
+        s.score = base + (custom ? 25 : 0) +
+                  (request.useHistory ? std::min(data.historyCount(word), 100) * 3 : 0);
+        if (custom)
+            s.expansion = data.customWords().value(word);
+        out.append(s);
+    };
+
+    for (auto it = data.customWords().cbegin(); it != data.customWords().cend(); ++it)
+        consider(it.key(), true);
+
+    if (!request.customOnly) {
+        for (const QString &language : request.languages) {
+            for (const QString &word : lexicon.words(language))
+                consider(word, false);
+        }
+    }
+
+    std::stable_sort(out.begin(), out.end(), [](const Suggestion &a, const Suggestion &b) {
+        if (a.score != b.score)
+            return a.score > b.score;
+        return a.word < b.word;
+    });
+
+    if (out.size() > request.limit)
+        out.resize(request.limit);
+    return out;
+}
+
+} // namespace ts
