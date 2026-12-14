@@ -80,4 +80,23 @@ wait "$cpid" 2>/dev/null
 sleep 1.2
 [ -e "$marker" ] && fail "the command kept running after TextSuggest was stopped"
 
+# The socket must only live in a private runtime dir. Given one that others can
+# write to (where another account could plant an impostor socket), nothing may be
+# created there: Qt falls back to its own private dir, which we check is ours, 0700.
+shared="$work/shared-runtime"
+mkdir -p "$shared" && chmod 1777 "$shared"
+slog="$work/shared.log"
+XDG_RUNTIME_DIR="$shared" "$bin" --daemon >/dev/null 2>"$slog" &
+spid=$!
+for _ in $(seq 50); do grep -q "listening on" "$slog" && break; kill -0 $spid 2>/dev/null || break; sleep 0.1; done
+used="$(sed -n 's/.*listening on //p' "$slog")"
+if [ -n "$used" ]; then
+    dir="$(dirname "$used")"
+    [ "$dir" != "$shared" ] || fail "socket was created in the shared runtime dir"
+    [ "$(stat -c '%u %a' "$dir")" = "$(id -u) 700" ] || fail "socket dir $dir is not private to us"
+    XDG_RUNTIME_DIR="$shared" timeout 5 "$bin" --quit >/dev/null 2>&1
+fi
+kill $spid 2>/dev/null; wait $spid 2>/dev/null
+[ -z "$(ls -A "$shared")" ] || fail "something was created in the shared runtime dir: $(ls -A "$shared")"
+
 echo "PASS: daemon lifecycle"
