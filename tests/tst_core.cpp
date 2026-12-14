@@ -791,7 +791,12 @@ printf '%s\n' "$2" | sed 's/^shout://' | tr a-z A-Z
         QCOMPARE(c.options.typer, QStringLiteral("ydotool"));
         QCOMPARE(c.options.word, QStringLiteral("hello"));
 
-        QCOMPARE(argsForDaemon({"--word", "x"}, "", " YDOTOOL "), (QStringList{"--word", "x", "--typer=ydotool"}));
+        QCOMPARE(argsForDaemon({"--word", "x"}, "", " YDOTOOL "), (QStringList{"--typer=ydotool", "--word", "x"}));
+
+        // "--" as an option's value must stay that value.
+        const Command dashWord = parseCommandLine(argsForDaemon({"--word", "--"}, "", "ydotool"));
+        QCOMPARE(dashWord.options.word, QStringLiteral("--"));
+        QCOMPARE(dashWord.options.typer, QStringLiteral("ydotool"));
         QCOMPARE(argsForDaemon({"--typer", "wtype"}, "wtype", "ydotool"), (QStringList{"--typer", "wtype"}));  // explicit wins
         QCOMPARE(argsForDaemon({"x"}, "", "bogus"), QStringList{"x"});  // invalid: not passed on
         QCOMPARE(argsForDaemon({"x"}, "", ""), QStringList{"x"});

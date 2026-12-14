@@ -110,9 +110,9 @@ QStringList argsForDaemon(const QStringList &args, const QString &explicitTyper,
     desktop::Typer parsed;
     if (!explicitTyper.isEmpty() || envTyper.trimmed().isEmpty() || !desktop::parseTyper(envTyper, &parsed))
         return args;
+    // First, not before "--": "--" may itself be an option's value (--word --).
     QStringList out = args;
-    const qsizetype dashes = out.indexOf(QStringLiteral("--"));
-    out.insert(dashes < 0 ? out.size() : dashes, QStringLiteral("--typer=") + envTyper.trimmed().toLower());
+    out.prepend(QStringLiteral("--typer=") + envTyper.trimmed().toLower());
     return out;
 }
 
