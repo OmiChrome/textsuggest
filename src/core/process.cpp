@@ -34,6 +34,10 @@ static_assert(std::atomic<pid_t>::is_always_lock_free);
     if (group > 0)
         ::kill(-group, SIGKILL);
     ::signal(sig, SIG_DFL);  // then die of the same signal, as without this handler
+    sigset_t self;           // (inside the handler it is blocked: raise would only queue it)
+    sigemptyset(&self);
+    sigaddset(&self, sig);
+    ::pthread_sigmask(SIG_UNBLOCK, &self, nullptr);
     ::raise(sig);
     ::_exit(128 + sig);  // only if the signal is blocked in this thread
 }
