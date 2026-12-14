@@ -13,6 +13,7 @@ struct Suggestion {
     QString expansion;  // custom words only
     bool custom = false;
     int score = 0;
+    int uses = 0;  // history count, 0 when history is off
 };
 
 struct SuggestRequest {

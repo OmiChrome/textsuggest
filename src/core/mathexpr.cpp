@@ -150,7 +150,10 @@ private:
             double e = 0;
             if (!unary(e, depth + 1))
                 return false;
-            out = std::pow(out, e);
+            const double base = out;
+            out = std::pow(base, e);
+            if (std::isnan(out))  // e.g. (-1)^0.5: no real result
+                return fail(QStringLiteral("(%1)^%2 has no real value").arg(QString::number(base), QString::number(e)));
         }
         return true;
     }
@@ -239,6 +242,9 @@ private:
         if (variadic) {
             if (a.isEmpty())
                 return fail(QStringLiteral("%1() needs at least one argument").arg(name));
+            for (double v : a)
+                if (std::isnan(v))  // std::min/max would silently drop a NaN depending on order
+                    return fail(QStringLiteral("%1() got an undefined argument").arg(name));
             out = a.first();
             for (double v : a)
                 out = name == QLatin1String("min") ? std::min(out, v) : std::max(out, v);

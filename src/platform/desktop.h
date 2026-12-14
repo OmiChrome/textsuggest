@@ -31,6 +31,8 @@ struct Invocation {
 
 // Pure builders, so the exact commands can be tested without a display.
 QList<Invocation> typeInvocations(const Backend &backend, const QString &text);
+// How long one typing step may run before it is treated as hung.
+int stepTimeoutMs(const Invocation &step);
 Invocation selectPreviousWordInvocation(const Backend &backend);
 Invocation readSelectionInvocation(const Backend &backend);
 

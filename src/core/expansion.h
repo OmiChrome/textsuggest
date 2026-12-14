@@ -24,14 +24,15 @@ struct Expansion {
     bool ok = true;
     QString text;   // what should be typed
     QString error;  // why it failed (ok == false)
+    bool processorsMayChange = false;  // preview only: external processors were not run
 };
 
 // Turns a word or expansion into the text to type.
 //   "= 2 + 3"   -> "5"              (math, built in)
 //   "$ date"    -> output of the shell command (built in)
-//   other text  -> the first external processor whose "matches" call succeeds
-//                  (executables in processorDirs, same protocol as the original TextSuggest)
-// Anything else is typed literally.
+// Then every external processor whose "matches" accepts the text transforms it, in
+// name order (executables in processorDirs, same protocol and chaining as v4).
+// Anything else is typed literally. Preview mode never runs commands or processors.
 Expansion expandText(const QString &value, const ExpandOptions &options);
 
 // Executables in the processor dirs: file name -> path. Earlier dirs win.

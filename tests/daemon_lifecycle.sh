@@ -11,7 +11,11 @@ work="$(mktemp -d)"
 export XDG_CONFIG_HOME="$work/config"
 export XDG_RUNTIME_DIR="$work/runtime"
 mkdir -p "$XDG_RUNTIME_DIR"
-sock="$XDG_RUNTIME_DIR/textsuggest.sock"
+# A fixed display name makes the per-display socket path predictable.
+export WAYLAND_DISPLAY=ts-test
+unset DISPLAY
+sock="$XDG_RUNTIME_DIR/textsuggest-ts-test.sock"
+lock="$sock.lock"
 chmod 700 "$XDG_RUNTIME_DIR"
 
 pids=()
@@ -23,19 +27,24 @@ trap cleanup EXIT
 
 fail() { echo "FAIL: $*"; exit 1; }
 
+# Ready means the daemon says it is listening. A stale socket file left by a
+# crash exists with nobody behind it, so the file alone proves nothing.
 start_daemon() {
+    local log="$work/daemon-${#pids[@]}.log"
     # No `timeout` wrapper: $! must be the daemon itself so kill -9 hits it. The trap cleans up.
-    "$bin" --daemon >/dev/null 2>&1 &
+    "$bin" --daemon >/dev/null 2>"$log" &
     pids+=($!)
-    for _ in $(seq 50); do
-        [ -S "$sock" ] && return 0
+    for _ in $(seq 100); do
+        grep -q "listening on $sock" "$log" 2>/dev/null && [ -S "$sock" ] && return 0
+        kill -0 "${pids[-1]}" 2>/dev/null || { echo "daemon exited early:"; cat "$log"; return 1; }
         sleep 0.1
     done
+    cat "$log"
     return 1
 }
 
 start_daemon || fail "daemon did not create its socket"
-sleep 0.5
+[ -e "$lock" ] || fail "daemon holds no lock file"
 
 out="$(timeout 5 "$bin" --daemon 2>&1)"; rc=$?
 [ $rc -eq 0 ] || fail "duplicate daemon exit code $rc (timeout means it hijacked the socket)"
@@ -43,8 +52,8 @@ grep -q "already running" <<<"$out" || fail "duplicate daemon did not report 'al
 
 timeout 5 "$bin" --word test >/dev/null 2>&1 || fail "client could not forward to daemon"
 
+# --quit waits for the daemon to exit, so no sleep is needed before checking.
 timeout 5 "$bin" --quit || fail "--quit reported failure"
-sleep 0.5
 kill -0 "${pids[0]}" 2>/dev/null && fail "daemon still running after --quit"
 
 # Crash: SIGKILL leaves the socket file behind. A new daemon must replace it.
@@ -52,9 +61,9 @@ start_daemon || fail "second daemon did not start"
 kill -9 "${pids[-1]}"
 sleep 0.3
 [ -S "$sock" ] || fail "expected a stale socket after SIGKILL"
+[ -e "$lock" ] || fail "expected a stale lock file after SIGKILL"
 timeout 5 "$bin" --quit >/dev/null 2>&1 && fail "--quit claimed success with no daemon"
-start_daemon || fail "daemon did not recover from stale socket"
-sleep 0.5
+start_daemon || fail "daemon did not recover from a stale socket and lock"
 timeout 5 "$bin" --quit || fail "--quit after recovery failed"
 
 echo "PASS: daemon lifecycle"

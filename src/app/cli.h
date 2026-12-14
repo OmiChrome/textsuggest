@@ -19,6 +19,9 @@ struct Command {
 Command parseCommandLine(const QStringList &args);
 
 // Writes ~/.config/autostart/textsuggest.desktop so the daemon starts at login.
+// One argument of a .desktop Exec line, quoted and escaped per the Desktop Entry spec.
+QString desktopExecQuote(const QString &argument);
+QString autostartFilePath();
 bool installAutostart(const QString &executable, QString *error);
 
 } // namespace ts

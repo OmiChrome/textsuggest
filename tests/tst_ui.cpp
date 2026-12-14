@@ -165,6 +165,28 @@ private slots:
         }
     }
 
+    void launcher_altEnterTypesRawWordAndIsBusyMeanwhile()
+    {
+        // Alt+Enter types exactly what is in the box, even with nothing to match it.
+        Launcher launcher;
+        QSignalSpy done(&launcher, &Launcher::done);
+        Options o;
+        o.word = QStringLiteral("zzqqxxj");
+        launcher.show(o);
+        Popup *popup = nullptr;
+        for (QWidget *w : QApplication::topLevelWidgets())
+            if (auto *p = qobject_cast<Popup *>(w))
+                if (p->isVisible())
+                    popup = p;
+        QVERIFY(popup);
+        QVERIFY(!launcher.busy());
+        QTest::keyClick(popup->findChild<QLineEdit *>(), Qt::Key_Return, Qt::AltModifier);
+        // Between closing the popup and typing, the daemon must not open a new one.
+        QVERIFY(launcher.busy());
+        QVERIFY(done.wait(2000));
+        QVERIFY(!launcher.busy());
+    }
+
     void launcher_printOnlyUsesDictionaryAndCustomWords()
     {
         // Printing mode never shows a window, so it is safe to test headless.
@@ -186,6 +208,15 @@ private slots:
         emptyLauncher.show(empty);
         QCOMPARE(emptyDone.count(), 1);
         QCOMPARE(emptyLauncher.exitCode(), 1);
+
+        // A "$" command is only run when the word was given explicitly, never
+        // from an implicit selection (which could be any text on screen).
+        Options cmd;
+        cmd.word = QStringLiteral("$ echo hi");
+        cmd.printOnly = true;
+        Launcher cmdLauncher;
+        cmdLauncher.show(cmd);
+        QCOMPARE(cmdLauncher.exitCode(), 0);
     }
 
 private:

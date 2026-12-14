@@ -65,7 +65,7 @@ void Launcher::show(const Options &options)
     }
 
     if (options.printOnly) {
-        runPrintOnly(query);
+        runPrintOnly(query, !options.word.isEmpty());
         emit done();
         return;
     }
@@ -158,19 +158,15 @@ void Launcher::updatePreview()
     }
 
     const Expansion ex = expandText(m_data.expansionFor(text), expandOptions(true, ExpandMode::Preview));
-    switch (ex.kind) {
-    case Expansion::Kind::Deferred:
+    if (ex.kind == Expansion::Kind::Deferred)
         m_popup.setPreview(QStringLiteral("Runs a command when you press Enter."));
-        break;
-    default:
-        if (!ex.ok)
-            m_popup.setPreview(ex.error, true);
-        else if (ex.text != text)
-            m_popup.setPreview(QStringLiteral("→ ") + ex.text);
-        else
-            m_popup.setPreview(QString());
-        break;
-    }
+    else if (!ex.ok)
+        m_popup.setPreview(ex.error, true);
+    else if (ex.text != text)
+        m_popup.setPreview(QStringLiteral("→ ") + ex.text +
+                           (ex.processorsMayChange ? QStringLiteral("  (before your processors)") : QString()));
+    else
+        m_popup.setPreview(QString());
 }
 
 void Launcher::accept(const QString &word, bool raw)
@@ -179,11 +175,13 @@ void Launcher::accept(const QString &word, bool raw)
         return;
 
     const bool unmatched = m_popup.highlightedWord().isEmpty();
-    const Expansion ex = expandText(m_data.expansionFor(word),
+    // Alt+Enter sends exactly the word: no custom expansion, no processing.
+    const Expansion ex = expandText(raw ? word : m_data.expansionFor(word),
                                     expandOptions(m_options.processing && !raw, ExpandMode::Full));
     // A typed query with no suggestion is only worth typing if something processed it
     // ('=' math, '$' command or an external processor); otherwise it is already in the app.
-    if (unmatched && ex.ok && ex.kind == Expansion::Kind::Literal) {
+    // Alt+Enter is an explicit "type this as written", so it is never refused here.
+    if (unmatched && !raw && ex.ok && ex.kind == Expansion::Kind::Literal) {
         m_popup.setNotice(QStringLiteral("Nothing to type: pick a suggestion first."));
         return;
     }
@@ -202,9 +200,11 @@ void Launcher::accept(const QString &word, bool raw)
     }
 
     m_popup.dismiss();
+    m_typing = true;
     const QString text = ex.text;
     QTimer::singleShot(kFocusReturnDelayMs, this, [this, text] {
         typeOut(text);
+        m_typing = false;
         emit done();
     });
 }
@@ -226,7 +226,7 @@ void Launcher::persist()
         desktop::notify(QStringLiteral("TextSuggest"), error);
 }
 
-void Launcher::runPrintOnly(const QString &query)
+void Launcher::runPrintOnly(const QString &query, bool explicitWord)
 {
     if (query.trimmed().isEmpty()) {
         std::fputs("textsuggest: no text given (use --word or select text)\n", stderr);
@@ -242,8 +242,17 @@ void Launcher::runPrintOnly(const QString &query)
     const QList<Suggestion> suggestions = suggest(m_data, m_lexicon, req);
     const QString word = suggestions.isEmpty() ? query : suggestions.first().word;
 
+    // Text taken implicitly from the selection may come from anywhere (a web page, a
+    // chat), so it only gets side-effect-free processing. Commands and processors run
+    // only for a word the caller passed explicitly.
     const Expansion ex = expandText(m_data.expansionFor(word),
-                                    expandOptions(m_options.processing, ExpandMode::Full));
+                                    expandOptions(m_options.processing,
+                                                  explicitWord ? ExpandMode::Full : ExpandMode::Preview));
+    if (ex.kind == Expansion::Kind::Deferred) {
+        std::fputs("textsuggest: not running a command from the selected text; pass it with --word\n", stderr);
+        m_exitCode = 1;
+        return;
+    }
     if (!ex.ok) {
         std::fprintf(stderr, "textsuggest: %s\n", qPrintable(ex.error));
         m_exitCode = 1;

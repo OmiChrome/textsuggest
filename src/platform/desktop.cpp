@@ -16,6 +16,9 @@ namespace {
 
 constexpr int kMaxSelectionChars = 200;
 
+constexpr int kYdotoolKeyDelayMs = 12;
+constexpr int kYdotoolKeyHoldMs = 8;
+
 // Evdev key codes, used by ydotool which speaks raw key events.
 constexpr int kKeyLeftCtrl = 29;
 constexpr int kKeyLeftShift = 42;
@@ -93,6 +96,16 @@ bool needsPaste(const Backend &backend, const QString &text)
     return false;
 }
 
+int stepTimeoutMs(const Invocation &step)
+{
+    // A fixed limit would cut long text off half-way: allow the time the tool
+    // needs per character on top of a base for start-up.
+    qsizetype chars = 0;
+    for (const QString &a : step.args)
+        chars += a.size();
+    return 5000 + int(qMin<qsizetype>(chars, 100000)) * (kYdotoolKeyDelayMs + kYdotoolKeyHoldMs + 10);
+}
+
 QList<Invocation> typeInvocations(const Backend &backend, const QString &text)
 {
     QList<Invocation> steps;
@@ -140,7 +153,12 @@ QList<Invocation> typeInvocations(const Backend &backend, const QString &text)
             steps.append({QStringLiteral("wtype"), {QStringLiteral("--"), lines.at(i)}});
             break;
         case Typer::Ydotool:
-            steps.append({QStringLiteral("ydotool"), {QStringLiteral("type"), QStringLiteral("--"), lines.at(i)}});
+            // --escape=0: type "\n" or "\x41" literally instead of interpreting them.
+            // Explicit timing, so typeText's timeout below matches what ydotool does.
+            steps.append({QStringLiteral("ydotool"),
+                          {QStringLiteral("type"), QStringLiteral("--key-delay=%1").arg(kYdotoolKeyDelayMs),
+                           QStringLiteral("--key-hold=%1").arg(kYdotoolKeyHoldMs), QStringLiteral("--escape=0"),
+                           QStringLiteral("--"), lines.at(i)}});
             break;
         case Typer::Xdotool:
             steps.append({QStringLiteral("xdotool"),
@@ -212,7 +230,7 @@ bool typeText(const Backend &backend, const QString &text, QString *error)
                                                         QStringLiteral("text/plain")}, 1000);
 
     for (const Invocation &step : steps) {
-        const ProcessResult r = runProcess(step.program, step.args, 5000);
+        const ProcessResult r = runProcess(step.program, step.args, stepTimeoutMs(step));
         if (!r.ok()) {
             QString why = QStringLiteral("%1 failed").arg(step.program);
             if (!r.error.isEmpty())

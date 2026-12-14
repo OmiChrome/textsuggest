@@ -6,6 +6,8 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QSaveFile>
+#include <QStandardPaths>
 
 namespace ts {
 
@@ -44,7 +46,7 @@ Command parseCommandLine(const QStringList &args)
          QStringLiteral("Stay running in the background so later calls appear instantly.")},
         {QStringLiteral("quit"), QStringLiteral("Stop the background daemon.")},
         {QStringLiteral("install-autostart"),
-         QStringLiteral("Start the daemon at login (writes ~/.config/autostart/textsuggest.desktop).")},
+         QStringLiteral("Start the daemon at login (writes $XDG_CONFIG_HOME/autostart/textsuggest.desktop).")},
     });
 
     QStringList full;
@@ -103,30 +105,56 @@ Command parseCommandLine(const QStringList &args)
     return cmd;
 }
 
+QString desktopExecQuote(const QString &argument)
+{
+    // Desktop Entry spec, "The Exec key": inside double quotes the characters
+    // double quote, backtick, dollar and backslash get a backslash first; the value
+    // is then a string, which doubles every backslash once more; and % becomes %%.
+    QString quoted;
+    for (const QChar c : argument) {
+        if (c == QLatin1Char('"') || c == QLatin1Char('`') || c == QLatin1Char('$') || c == QLatin1Char('\\'))
+            quoted += QLatin1Char('\\');
+        quoted += c;
+    }
+    quoted.replace(QLatin1String("\\"), QLatin1String("\\\\"));
+    quoted.replace(QLatin1String("%"), QLatin1String("%%"));
+    return QLatin1Char('"') + quoted + QLatin1Char('"');
+}
+
+QString autostartFilePath()
+{
+    // Honours $XDG_CONFIG_HOME, as the session's autostart reader does.
+    return QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) +
+           QStringLiteral("/autostart/textsuggest.desktop");
+}
+
 bool installAutostart(const QString &executable, QString *error)
 {
-    const QString dir = QDir::homePath() + QStringLiteral("/.config/autostart");
-    if (!QDir().mkpath(dir)) {
+    auto fail = [error](const QString &why) {
         if (error)
-            *error = QStringLiteral("cannot create %1").arg(dir);
+            *error = why;
         return false;
-    }
-    QFile file(dir + QStringLiteral("/textsuggest.desktop"));
-    if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text)) {
-        if (error)
-            *error = file.errorString();
-        return false;
-    }
+    };
+    const QString path = autostartFilePath();
+    const QString dir = QFileInfo(path).absolutePath();
+    if (!QDir().mkpath(dir))
+        return fail(QStringLiteral("cannot create %1").arg(dir));
+
+    QSaveFile file(path);
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Text))
+        return fail(QStringLiteral("cannot write %1: %2").arg(path, file.errorString()));
     file.write(QStringLiteral(
                    "[Desktop Entry]\n"
                    "Type=Application\n"
                    "Name=TextSuggest\n"
                    "Comment=Universal autocomplete (background daemon)\n"
-                   "Exec=\"%1\" --daemon\n"
+                   "Exec=%1 --daemon\n"
                    "NoDisplay=true\n"
                    "X-KDE-autostart-after=panel\n")
-                   .arg(executable)
+                   .arg(desktopExecQuote(executable))
                    .toUtf8());
+    if (!file.commit())
+        return fail(QStringLiteral("cannot write %1: %2").arg(path, file.errorString()));
     return true;
 }
 

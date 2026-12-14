@@ -71,26 +71,25 @@ Expansion runCommand(const QString &command)
     return e;
 }
 
-Expansion runExternal(const QStringList &dirs, const QString &value)
+// Like v4: every processor whose "matches" accepts the current text transforms it,
+// in name order, so processors can be chained.
+Expansion runExternal(const QStringList &dirs, Expansion current)
 {
     const QMap<QString, QString> processors = findProcessors(dirs);
     for (auto it = processors.cbegin(); it != processors.cend(); ++it) {
         const ProcessResult matches =
-            runProcess(it.value(), {QStringLiteral("matches"), value}, kProcessorTimeoutMs);
+            runProcess(it.value(), {QStringLiteral("matches"), current.text}, kProcessorTimeoutMs);
         if (!matches.ok())
             continue;
 
         const ProcessResult result =
-            runProcess(it.value(), {QStringLiteral("process"), value}, kProcessorTimeoutMs);
+            runProcess(it.value(), {QStringLiteral("process"), current.text}, kProcessorTimeoutMs);
         if (!result.ok())
-            return failure(Expansion::Kind::Processor,
-                           QStringLiteral("processor %1 failed").arg(it.key()));
-        Expansion e;
-        e.kind = Expansion::Kind::Processor;
-        e.text = withoutTrailingNewline(result.output);
-        return e;
+            return failure(Expansion::Kind::Processor, QStringLiteral("processor %1 failed").arg(it.key()));
+        current.kind = Expansion::Kind::Processor;
+        current.text = withoutTrailingNewline(result.output);
     }
-    return literal(value);
+    return current;
 }
 
 } // namespace
@@ -103,22 +102,25 @@ Expansion expandText(const QString &value, const ExpandOptions &options)
     const QString trimmed = value.trimmed();
     const bool preview = options.mode == ExpandMode::Preview;
 
+    Expansion e = literal(value);
     if (trimmed.startsWith(QLatin1Char('='))) {
-        return runMath(trimmed.mid(1));
-    }
-
-    if (trimmed.startsWith(QLatin1Char('$'))) {
+        e = runMath(trimmed.mid(1));
+    } else if (trimmed.startsWith(QLatin1Char('$'))) {
         if (preview) {
-            Expansion e;
             e.kind = Expansion::Kind::Deferred;
             return e;
         }
-        return runCommand(trimmed.mid(1).trimmed());
+        e = runCommand(trimmed.mid(1).trimmed());
     }
+    if (!e.ok)
+        return e;
 
-    if (preview)
-        return literal(value);
-    return runExternal(options.processorDirs, value);
+    if (preview) {
+        // Processors are not run for a preview, so say the text may still change.
+        e.processorsMayChange = !findProcessors(options.processorDirs).isEmpty();
+        return e;
+    }
+    return runExternal(options.processorDirs, e);
 }
 
 QMap<QString, QString> findProcessors(const QStringList &dirs)

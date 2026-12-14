@@ -8,6 +8,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QLocalSocket>
+#include <QThread>
 
 #include <unistd.h>
 
@@ -16,7 +17,8 @@ namespace {
 
 // A full path inside the per-user runtime dir ($XDG_RUNTIME_DIR, mode 0700, owned by us).
 // A bare name would resolve under the shared /tmp, where another user could bind it first
-// and receive the words we send. Empty when no private runtime dir is available.
+// and receive the words we send. The display is part of the name, so two desktop sessions
+// of the same user each get their own daemon. Empty when no private runtime dir exists.
 QString serverName()
 {
     const QString dir = QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation);
@@ -27,7 +29,15 @@ QString serverName()
         (info.permissions() & (QFile::ReadGroup | QFile::WriteGroup | QFile::ExeGroup |
                                QFile::ReadOther | QFile::WriteOther | QFile::ExeOther)))
         return {};
-    return dir + QStringLiteral("/textsuggest.sock");
+
+    QString display = qEnvironmentVariable("WAYLAND_DISPLAY");
+    if (display.isEmpty())
+        display = QStringLiteral("x11") + qEnvironmentVariable("DISPLAY");
+    for (QChar &c : display) {
+        if (!c.isLetterOrNumber() && c != QLatin1Char('-') && c != QLatin1Char('.'))
+            c = QLatin1Char('_');
+    }
+    return dir + QStringLiteral("/textsuggest-") + display.right(40) + QStringLiteral(".sock");
 }
 
 } // namespace
@@ -47,17 +57,35 @@ Daemon::Daemon(Launcher *launcher, QObject *parent) : QObject(parent), m_launche
     });
 }
 
-bool Daemon::listen()
+Daemon::ListenResult Daemon::listen(QString *error)
 {
-    if (serverName().isEmpty())
-        return false;
-    // Check first: with UserAccessOption, Qt binds in a private directory and then
-    // renames the socket into place, which would silently replace a live daemon.
-    if (isRunning())
-        return false;
-    // Nothing accepted a connection, so any socket file is left over from a crash.
-    QLocalServer::removeServer(serverName());
-    return m_server.listen(serverName());
+    const QString name = serverName();
+    if (name.isEmpty()) {
+        if (error)
+            *error = QStringLiteral("no private runtime directory ($XDG_RUNTIME_DIR) for the socket");
+        return ListenResult::Failed;
+    }
+
+    // The lock serializes startup: probing, removing a stale socket and publishing ours
+    // happen while we own it, so two daemons starting at once cannot both win. It is held
+    // for the daemon's lifetime; a crashed holder's lock is detected as stale by PID.
+    m_lock = std::make_unique<QLockFile>(name + QStringLiteral(".lock"));
+    m_lock->setStaleLockTime(0);
+    if (!m_lock->tryLock(0)) {
+        if (m_lock->error() == QLockFile::LockFailedError)
+            return ListenResult::AlreadyRunning;
+        if (error)
+            *error = QStringLiteral("cannot create %1.lock").arg(name);
+        return ListenResult::Failed;
+    }
+
+    QLocalServer::removeServer(name);  // we hold the lock, so any socket file is stale
+    if (!m_server.listen(name)) {
+        if (error)
+            *error = m_server.errorString();
+        return ListenResult::Failed;
+    }
+    return ListenResult::Listening;
 }
 
 bool Daemon::isRunning()
@@ -109,7 +137,10 @@ void Daemon::handleLine(const QByteArray &line)
     const Command cmd = parseCommandLine(args);
     switch (cmd.mode) {
     case Command::Mode::Show:
-        m_launcher->show(cmd.options);
+        // Text accepted from the previous popup is about to be typed into the window
+        // that had focus; a new popup now would steal it.
+        if (!m_launcher->busy())
+            m_launcher->show(cmd.options);
         break;
     case Command::Mode::Quit:
         QCoreApplication::quit();
@@ -117,6 +148,22 @@ void Daemon::handleLine(const QByteArray &line)
     default:
         break;
     }
+}
+
+} // namespace ts
+
+namespace ts {
+
+bool Daemon::stop()
+{
+    if (!forward({QStringLiteral("--quit")}))
+        return false;
+    for (int i = 0; i < 60; ++i) {  // up to 3 s for it to exit and release the socket
+        if (!isRunning())
+            return true;
+        QThread::msleep(50);
+    }
+    return false;
 }
 
 } // namespace ts

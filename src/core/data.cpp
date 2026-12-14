@@ -92,20 +92,50 @@ Paths Paths::standard()
 
 Data::Data(Paths paths) : m_paths(std::move(paths)) {}
 
+namespace {
+
+// Each reader returns false only for a file that exists but cannot be parsed.
+bool readHistory(const QString &path, QHash<QString, int> &out, QString &error)
+{
+    QJsonDocument doc;
+    if (!readJson(path, doc, error))
+        return false;
+    const QJsonObject obj = doc.object();
+    for (auto it = obj.constBegin(); it != obj.constEnd(); ++it) {
+        if (it.value().isDouble() && it.value().toInt() > 0)
+            out.insert(it.key(), it.value().toInt());
+    }
+    return true;
+}
+
+bool readIgnored(const QString &path, QSet<QString> &out, QString &error)
+{
+    QJsonDocument doc;
+    if (!readJson(path, doc, error))
+        return false;
+    for (const QJsonValue &v : doc.array()) {
+        if (v.isString())
+            out.insert(v.toString());
+    }
+    return true;
+}
+
+} // namespace
+
 void Data::load()
 {
     m_custom.clear();
     m_history.clear();
     m_ignored.clear();
+    m_pending.clear();
     m_lastError.clear();
 
     QJsonDocument doc;
     QString error;
-
     if (!readJson(m_paths.customWordsFile, doc, error)) {
         quarantine(m_paths.customWordsFile);
         m_lastError = error;
-    } else if (doc.isObject()) {
+    } else {
         const QJsonObject obj = doc.object();
         for (auto it = obj.constBegin(); it != obj.constEnd(); ++it) {
             if (!it.key().isEmpty() && it.value().isString())
@@ -113,52 +143,87 @@ void Data::load()
         }
     }
 
-    doc = {};
-    if (!readJson(m_paths.historyFile, doc, error)) {
+    if (!readHistory(m_paths.historyFile, m_history, error)) {
         quarantine(m_paths.historyFile);
         m_lastError = error;
-    } else if (doc.isObject()) {
-        const QJsonObject obj = doc.object();
-        for (auto it = obj.constBegin(); it != obj.constEnd(); ++it) {
-            if (it.value().isDouble() && it.value().toInt() > 0)
-                m_history.insert(it.key(), it.value().toInt());
-        }
     }
-
-    doc = {};
-    if (!readJson(m_paths.ignoreFile, doc, error)) {
+    if (!readIgnored(m_paths.ignoreFile, m_ignored, error)) {
         quarantine(m_paths.ignoreFile);
         m_lastError = error;
-    } else if (doc.isArray()) {
-        for (const QJsonValue &v : doc.array()) {
-            if (v.isString())
-                m_ignored.insert(v.toString());
-        }
     }
+}
+
+void Data::recordUse(const QString &word)
+{
+    ++m_history[word];
+    m_pending.append({Change::Use, word});
+}
+
+void Data::forget(const QString &word)
+{
+    m_history.remove(word);
+    m_pending.append({Change::Forget, word});
+}
+
+void Data::ignore(const QString &word)
+{
+    m_ignored.insert(word);
+    m_pending.append({Change::Ignore, word});
 }
 
 bool Data::save(QString *error)
 {
+    if (m_pending.isEmpty())
+        return true;
     QDir().mkpath(m_paths.configDir);
 
-    QJsonObject history;
-    for (auto it = m_history.cbegin(); it != m_history.cend(); ++it)
-        history.insert(it.key(), it.value());
-
-    QStringList ignored = QStringList(m_ignored.cbegin(), m_ignored.cend());
-    ignored.sort();
-    QJsonArray ignoredArray;
-    for (const QString &w : std::as_const(ignored))
-        ignoredArray.append(w);
-
+    // Replay this session's changes onto what is on disk *now*, so another instance
+    // (or the user's editor) that saved in the meantime is not overwritten with our
+    // older snapshot. Only files we changed are written.
+    QHash<QString, int> history;
+    QSet<QString> ignored;
     QString err;
-    // Custom words are the user's file: never rewritten here, so edits made while
-    // the popup is open survive.
-    const bool ok = writeJson(m_paths.historyFile, history, err) &&
-                    writeJson(m_paths.ignoreFile, ignoredArray, err);
-    if (!ok && error)
-        *error = err;
-    return ok;
+    if (!readHistory(m_paths.historyFile, history, err) || !readIgnored(m_paths.ignoreFile, ignored, err)) {
+        if (error)
+            *error = err + QStringLiteral(" (not saved; fix or delete the file)");
+        return false;
+    }
+
+    bool historyChanged = false;
+    bool ignoreChanged = false;
+    for (const Change &c : std::as_const(m_pending)) {
+        switch (c.kind) {
+        case Change::Use: ++history[c.word]; historyChanged = true; break;
+        case Change::Forget: historyChanged |= history.remove(c.word) > 0; break;
+        case Change::Ignore: ignored.insert(c.word); ignoreChanged = true; break;
+        }
+    }
+
+    bool ok = true;
+    if (historyChanged) {
+        QJsonObject obj;
+        for (auto it = history.cbegin(); it != history.cend(); ++it)
+            obj.insert(it.key(), it.value());
+        ok = writeJson(m_paths.historyFile, obj, err);
+    }
+    if (ok && ignoreChanged) {
+        QStringList sorted(ignored.cbegin(), ignored.cend());
+        sorted.sort();
+        QJsonArray array;
+        for (const QString &w : std::as_const(sorted))
+            array.append(w);
+        ok = writeJson(m_paths.ignoreFile, array, err);
+    }
+    if (!ok) {
+        if (error)
+            *error = err;
+        return false;
+    }
+
+    m_history = history;
+    m_ignored = ignored;
+    m_pending.clear();
+    return true;
 }
 
 QString Data::expansionFor(const QString &word) const

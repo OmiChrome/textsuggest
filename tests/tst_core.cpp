@@ -122,6 +122,14 @@ private slots:
         QVERIFY(!math::evaluate("sqrt()").ok);
         QVERIFY(!math::evaluate("1 +").ok);
         QVERIFY(!math::evaluate("1; import os").ok);
+
+        // Undefined values must not be hidden by min/max, whichever side they are on.
+        QVERIFY(!math::evaluate("(-1)^0.5").ok);
+        QVERIFY(!math::evaluate("min(1, (-1)^0.5)").ok);
+        QVERIFY(!math::evaluate("min((-1)^0.5, 1)").ok);
+        QVERIFY(!math::evaluate("max(1, 1e308*10 - 1e308*10)").ok);
+        QVERIFY(!math::evaluate("max(1e308*10 - 1e308*10, 1)").ok);
+        QVERIFY(math::evaluate("(-8)^3").ok);
     }
 
     void math_deepNestingDoesNotCrash()
@@ -262,6 +270,15 @@ private slots:
         QVERIFY(!words.contains("beta"));
         QCOMPARE(words.first(), QStringLiteral("sig"));  // custom words come first
 
+        // With nothing typed, usage decides: a word used often beats an unused custom word.
+        for (int i = 0; i < 5; ++i)
+            d.recordUse("gamma");
+        d.recordUse("alpha");
+        QStringList byUse;
+        for (const Suggestion &s : suggest(d, lex, req))
+            byUse << s.word;
+        QCOMPARE(byUse, (QStringList{"gamma", "alpha", "sig"}));
+
         req.customOnly = true;
         req.query = "a";
         for (const Suggestion &s : suggest(d, lex, req))
@@ -361,6 +378,20 @@ printf '%s\n' "$2" | sed 's/^shout://' | tr a-z A-Z
         QCOMPARE(expandText("nothing", eo).text, QStringLiteral("nothing"));
     }
 
+    void expansion_processorsChainInNameOrder()
+    {
+        QTemporaryDir tmp;
+        const QString dir = tmp.path() + "/processors";
+        // 10-wrap runs first and adds brackets; 20-upper then sees its output.
+        writeFile(dir + "/10-wrap", "#!/bin/sh\n[ \"$1\" = matches ] && exit 0\nprintf '[%s]' \"$2\"\n", true);
+        writeFile(dir + "/20-upper", "#!/bin/sh\n[ \"$1\" = matches ] && exit 0\nprintf '%s' \"$2\" | tr a-z A-Z\n", true);
+        ExpandOptions eo;
+        eo.processorDirs = {dir};
+        const Expansion e = expandText("hi", eo);
+        QCOMPARE(e.kind, Expansion::Kind::Processor);
+        QCOMPARE(e.text, QStringLiteral("[HI]"));
+    }
+
     void expansion_findProcessorsFirstDirWins()
     {
         QTemporaryDir tmp;
@@ -399,6 +430,28 @@ printf '%s\n' "$2" | sed 's/^shout://' | tr a-z A-Z
         QFile f(p.customWordsFile);
         QVERIFY(f.open(QIODevice::ReadOnly));
         QVERIFY(f.readAll().contains("\"b\""));
+    }
+
+    void data_saveKeepsChangesFromAnotherInstance()
+    {
+        // Two copies of TextSuggest load the same files; each records its own use.
+        QTemporaryDir tmp;
+        const Paths p = pathsIn(tmp.path());
+        Data first(p), second(p);
+        first.load();
+        second.load();
+        first.recordUse("alpha");
+        first.ignore("noise");
+        QVERIFY(first.save());
+        second.recordUse("beta");
+        second.recordUse("alpha");
+        QVERIFY(second.save());
+
+        Data check(p);
+        check.load();
+        QCOMPARE(check.historyCount("alpha"), 2);  // both uses counted
+        QCOMPARE(check.historyCount("beta"), 1);
+        QVERIFY(check.isIgnored("noise"));          // not lost by the second save
     }
 
     // ---- desktop backend --------------------------------------------------
@@ -440,7 +493,16 @@ printf '%s\n' "$2" | sed 's/^shout://' | tr a-z A-Z
         b.canPaste = true;
 
         QVERIFY(!desktop::needsPaste(b, "plain ascii\nline two"));
-        QCOMPARE(desktop::typeInvocations(b, "hello").first().args, (QStringList{"type", "--", "hello"}));
+        const auto hello = desktop::typeInvocations(b, "hello").first().args;
+        QVERIFY(hello.contains("--escape=0"));  // a literal "\n" in the text stays literal
+        QCOMPARE(hello.mid(hello.size() - 2), (QStringList{"--", "hello"}));
+        const auto plain = desktop::typeInvocations(b, QStringLiteral("a\\nb")).first().args;
+        QCOMPARE(plain.last(), QStringLiteral("a\\nb"));
+
+        // The timeout grows with the text, so long expansions are not cut off.
+        const desktop::Invocation shortStep{"ydotool", {"type", "--", "hi"}};
+        const desktop::Invocation longStep{"ydotool", {"type", "--", QString(2000, QLatin1Char('a'))}};
+        QVERIFY(desktop::stepTimeoutMs(longStep) > desktop::stepTimeoutMs(shortStep) + 2000 * 20);
 
         QVERIFY(desktop::needsPaste(b, QStringLiteral("café")));
         const auto steps = desktop::typeInvocations(b, QStringLiteral("café 🙂"));
@@ -562,6 +624,36 @@ printf '%s\n' "$2" | sed 's/^shout://' | tr a-z A-Z
         const Command c = parseCommandLine({"--definitely-not-an-option"});
         QCOMPARE(c.mode, Command::Mode::Error);
         QVERIFY(!c.text.isEmpty());
+    }
+
+    void cli_desktopExecQuoting()
+    {
+        QCOMPARE(desktopExecQuote("/usr/bin/textsuggest"), QStringLiteral("\"/usr/bin/textsuggest\""));
+        QCOMPARE(desktopExecQuote("/opt/my apps/ts"), QStringLiteral("\"/opt/my apps/ts\""));
+        QCOMPARE(desktopExecQuote("/a/100%/ts"), QStringLiteral("\"/a/100%%/ts\""));
+        QCOMPARE(desktopExecQuote("/a/$x/ts"), QStringLiteral("\"/a/\\\\$x/ts\""));
+        QCOMPARE(desktopExecQuote("/a/\"q\"/ts"), QStringLiteral("\"/a/\\\\\"q\\\\\"/ts\""));
+        QCOMPARE(desktopExecQuote("/a/b\\c"), QStringLiteral("\"/a/b\\\\\\\\c\""));
+    }
+
+    void cli_autostartHonoursXdgConfigHome()
+    {
+        QTemporaryDir tmp;
+        const QByteArray old = qgetenv("XDG_CONFIG_HOME");
+        qputenv("XDG_CONFIG_HOME", tmp.path().toUtf8());
+        QString error;
+        const bool ok = installAutostart("/opt/100% ts/textsuggest", &error);
+        const QString path = autostartFilePath();
+        if (old.isNull())
+            qunsetenv("XDG_CONFIG_HOME");
+        else
+            qputenv("XDG_CONFIG_HOME", old);
+
+        QVERIFY2(ok, qPrintable(error));
+        QCOMPARE(path, tmp.path() + "/autostart/textsuggest.desktop");
+        QFile f(path);
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        QVERIFY(f.readAll().contains("Exec=\"/opt/100%% ts/textsuggest\" --daemon\n"));
     }
 };
 

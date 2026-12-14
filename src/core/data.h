@@ -29,7 +29,8 @@ public:
     // Missing files count as empty. A file that cannot be parsed is moved aside
     // (name.broken-<time>) and reported through lastError().
     void load();
-    // Writes history and the ignore list. custom-words.json is only ever read.
+    // Applies this session's history and ignore changes to the files as they are on
+    // disk now, writing only the files that changed. custom-words.json is only ever read.
     bool save(QString *error = nullptr);
 
     const QMap<QString, QString> &customWords() const { return m_custom; }
@@ -38,17 +39,23 @@ public:
     QString expansionFor(const QString &word) const;
 
     int historyCount(const QString &word) const { return m_history.value(word, 0); }
-    void recordUse(const QString &word) { ++m_history[word]; }
-    void forget(const QString &word) { m_history.remove(word); }
+    void recordUse(const QString &word);
+    void forget(const QString &word);
 
     bool isIgnored(const QString &word) const { return m_ignored.contains(word); }
-    void ignore(const QString &word) { m_ignored.insert(word); }
+    void ignore(const QString &word);
 
     const Paths &paths() const { return m_paths; }
     const QString &lastError() const { return m_lastError; }
 
 private:
+    struct Change {
+        enum Kind { Use, Forget, Ignore } kind;
+        QString word;
+    };
+
     Paths m_paths;
+    QList<Change> m_pending;
     QMap<QString, QString> m_custom;
     QHash<QString, int> m_history;
     QSet<QString> m_ignored;

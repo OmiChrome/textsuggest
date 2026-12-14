@@ -19,7 +19,9 @@ option(TEXTSUGGEST_BUILD_TESTS "Build the test suite" ON)
 
 find_package(Qt6 6.4 REQUIRED COMPONENTS Core Gui Widgets Network)
 
-set(TEXTSUGGEST_DATA_INSTALL_DIR "${CMAKE_INSTALL_PREFIX}/share/textsuggest")
+# GNUInstallDirs first, so -DCMAKE_INSTALL_DATADIR=... moves the path the binary looks in too.
+include(GNUInstallDirs)
+set(TEXTSUGGEST_DATA_INSTALL_DIR "${CMAKE_INSTALL_FULL_DATADIR}/textsuggest")
 
 # Shared, GUI-free core: matching, data files, expansions and the desktop backend.
 add_library(tscore STATIC
@@ -50,7 +52,6 @@ target_compile_definitions(textsuggest PRIVATE
     TEXTSUGGEST_VERSION="${PROJECT_VERSION}")
 target_compile_options(textsuggest PRIVATE -Wall -Wextra -Wpedantic)
 
-include(GNUInstallDirs)
 install(TARGETS textsuggest RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(DIRECTORY data/dictionaries DESTINATION ${CMAKE_INSTALL_DATADIR}/textsuggest)
 install(FILES packaging/textsuggest.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)

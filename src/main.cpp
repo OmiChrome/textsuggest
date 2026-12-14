@@ -46,14 +46,16 @@ int main(int argc, char **argv)
             printText(QStringLiteral("textsuggest: %1").arg(error), stderr);
             return 1;
         }
-        printText(QStringLiteral("Autostart enabled. TextSuggest will start its daemon at login."), stdout);
+        printText(QStringLiteral("Autostart enabled (%1). TextSuggest will start its daemon at login.").arg(ts::autostartFilePath()), stdout);
         return 0;
     }
     case ts::Command::Mode::Quit: {
         QCoreApplication app(argc, argv);
-        if (ts::Daemon::forward(args))
+        if (ts::Daemon::stop())
             return 0;
-        printText(QStringLiteral("No TextSuggest daemon is running."), stderr);
+        printText(ts::Daemon::isRunning() ? QStringLiteral("The TextSuggest daemon did not exit.")
+                                          : QStringLiteral("No TextSuggest daemon is running."),
+                  stderr);
         return 1;
     }
     case ts::Command::Mode::Show:
@@ -61,6 +63,11 @@ int main(int argc, char **argv)
         break;
     }
 
+    // --stdout never opens a window: without any display (SSH, a TTY, a script)
+    // run headless instead of aborting in the platform plugin.
+    if (cmd.mode == ts::Command::Mode::Show && cmd.options.printOnly && qEnvironmentVariableIsEmpty("QT_QPA_PLATFORM") &&
+        qEnvironmentVariableIsEmpty("WAYLAND_DISPLAY") && qEnvironmentVariableIsEmpty("DISPLAY"))
+        qputenv("QT_QPA_PLATFORM", "offscreen");
     QApplication app(argc, argv);
     QApplication::setApplicationName(QStringLiteral("textsuggest"));
     QApplication::setApplicationVersion(QStringLiteral(TEXTSUGGEST_VERSION));
@@ -77,12 +84,18 @@ int main(int argc, char **argv)
 
     if (cmd.mode == ts::Command::Mode::Daemon) {
         ts::Daemon daemon(&launcher);
-        if (!daemon.listen()) {
-            printText(QStringLiteral("TextSuggest daemon is already running, or there is no private runtime "
-                                     "directory ($XDG_RUNTIME_DIR) for its socket."), stderr);
+        QString error;
+        switch (daemon.listen(&error)) {
+        case ts::Daemon::ListenResult::Listening:
+            printText(QStringLiteral("TextSuggest daemon listening on %1").arg(daemon.socketPath()), stderr);
+            return app.exec();
+        case ts::Daemon::ListenResult::AlreadyRunning:
+            printText(QStringLiteral("TextSuggest daemon is already running."), stderr);
             return 0;
+        case ts::Daemon::ListenResult::Failed:
+            printText(QStringLiteral("textsuggest: cannot start the daemon: %1").arg(error), stderr);
+            return 1;
         }
-        return app.exec();
     }
 
     QObject::connect(&launcher, &ts::Launcher::done, &app, &QCoreApplication::quit);

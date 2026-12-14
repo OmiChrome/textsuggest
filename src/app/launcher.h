@@ -20,6 +20,8 @@ public:
 
     void show(const Options &options);
     int exitCode() const { return m_exitCode; }
+    // True between accepting a suggestion and finishing typing it.
+    bool busy() const { return m_typing; }
 
 signals:
     // The lookup ended: text typed, printed, or cancelled.
@@ -33,7 +35,7 @@ private:
     void accept(const QString &word, bool raw);
     void typeOut(const QString &text);
     void persist();
-    void runPrintOnly(const QString &query);
+    void runPrintOnly(const QString &query, bool explicitWord);
 
     Data m_data;
     Lexicon m_lexicon;
@@ -43,6 +45,7 @@ private:
     QStringList m_languages;
     QString m_startNotice;
     int m_exitCode = 0;
+    bool m_typing = false;
 };
 
 } // namespace ts

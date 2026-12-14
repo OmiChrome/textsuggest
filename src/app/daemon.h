@@ -3,6 +3,9 @@
 #include "app/launcher.h"
 
 #include <QLocalServer>
+#include <QLockFile>
+
+#include <memory>
 #include <QObject>
 
 namespace ts {
@@ -16,18 +19,22 @@ class Daemon : public QObject {
 public:
     explicit Daemon(Launcher *launcher, QObject *parent = nullptr);
 
-    // False if another daemon already owns the socket.
-    bool listen();
+    enum class ListenResult { Listening, AlreadyRunning, Failed };
+    QString socketPath() const { return m_server.fullServerName(); }
+    ListenResult listen(QString *error);
 
     // Sends `args` to a running daemon. False if none is running.
     static bool forward(const QStringList &args);
+    // Asks the daemon to quit and waits until it has. False if none answered or it did not exit.
+    static bool stop();
+    static bool isRunning();
 
 private:
-    static bool isRunning();
     void handleLine(const QByteArray &line);
 
     Launcher *m_launcher;
     QLocalServer m_server;
+    std::unique_ptr<QLockFile> m_lock;
 };
 
 } // namespace ts

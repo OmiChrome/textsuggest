@@ -101,12 +101,14 @@ Popup::Popup(QWidget *parent) : QWidget(parent, Qt::Tool | Qt::FramelessWindowHi
             [this] { emit highlightChanged(highlightedWord()); });
 
     m_preview = new QLabel(card);
+    m_preview->setTextFormat(Qt::PlainText);  // expansions are user data, never markup
     m_preview->setObjectName(QStringLiteral("preview"));
     m_preview->setTextInteractionFlags(Qt::TextSelectableByMouse);
     m_preview->setWordWrap(true);
     m_preview->hide();
 
     m_notice = new QLabel(card);
+    m_notice->setTextFormat(Qt::PlainText);
     m_notice->setObjectName(QStringLiteral("notice"));
     m_notice->setWordWrap(true);
     m_notice->hide();
