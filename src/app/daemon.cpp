@@ -3,6 +3,7 @@
 #include "app/cli.h"
 
 #include <QCoreApplication>
+#include <QCryptographicHash>
 #include <QFileInfo>
 #include <QStandardPaths>
 #include <QJsonArray>
@@ -33,11 +34,16 @@ QString serverName()
     QString display = qEnvironmentVariable("WAYLAND_DISPLAY");
     if (display.isEmpty())
         display = QStringLiteral("x11") + qEnvironmentVariable("DISPLAY");
-    for (QChar &c : display) {
+    // A readable prefix plus a hash of the exact display string: two displays whose
+    // names sanitize or truncate to the same text still get different sockets.
+    const QString hash = QString::fromLatin1(
+        QCryptographicHash::hash(display.toUtf8(), QCryptographicHash::Sha256).toHex().left(12));
+    QString readable = display;
+    for (QChar &c : readable) {
         if (!c.isLetterOrNumber() && c != QLatin1Char('-') && c != QLatin1Char('.'))
             c = QLatin1Char('_');
     }
-    return dir + QStringLiteral("/textsuggest-") + display.right(40) + QStringLiteral(".sock");
+    return dir + QStringLiteral("/textsuggest-") + readable.left(24) + QLatin1Char('-') + hash + QStringLiteral(".sock");
 }
 
 } // namespace
@@ -137,6 +143,10 @@ void Daemon::handleLine(const QByteArray &line)
     const Command cmd = parseCommandLine(args);
     switch (cmd.mode) {
     case Command::Mode::Show:
+        // --stdout runs in the caller's own process (main never forwards it); a socket
+        // request carrying it must not make the daemon expand text with no popup.
+        if (cmd.options.printOnly)
+            break;
         // Text accepted from the previous popup is about to be typed into the window
         // that had focus; a new popup now would steal it.
         if (!m_launcher->busy())

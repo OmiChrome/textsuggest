@@ -273,8 +273,8 @@ bool restoreClipboard(const SavedClipboard &saved, const QString &pasted)
 {
     const ProcessResult now = runProcess(QStringLiteral("wl-paste"), {QStringLiteral("--no-newline"), QStringLiteral("--type"),
                                                                       QStringLiteral("text/plain")}, 1000);
-    if (now.ok() && now.output != pasted)
-        return true;  // the user (or an app) copied something since: keep that
+    if (!now.ok() || now.output != pasted)
+        return true;  // not provably ours any more (newer copy, image, cleared): keep it
     if (saved.empty)
         return runProcess(QStringLiteral("wl-copy"), {QStringLiteral("--clear")}, 1000).ok();
     return runProcess(QStringLiteral("wl-copy"), {QStringLiteral("--type"), saved.type}, 2000, {}, &saved.data).ok();

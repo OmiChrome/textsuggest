@@ -530,6 +530,31 @@ printf '%s\n' "$2" | sed 's/^shout://' | tr a-z A-Z
         QVERIFY(check.isIgnored("noise"));          // not lost by the second save
     }
 
+    void data_unsavedChangesSurviveReloadAndCommitPerFile()
+    {
+        QTemporaryDir tmp;
+        const Paths p = pathsIn(tmp.path());
+        QDir().mkpath(p.configDir);
+        Data d(p);
+        d.load();
+        d.recordUse("alpha");
+        d.ignore("noise");
+
+        QVERIFY(QDir().mkpath(p.ignoreFile));  // a directory there: the ignore write fails
+        QVERIFY(!d.save());
+        d.load();  // a new popup reloads: the queued ignore must not be lost
+        QVERIFY(d.isIgnored("noise"));
+        QCOMPARE(d.historyCount("alpha"), 1);  // committed once, and not counted again
+
+        QDir(p.ignoreFile).removeRecursively();  // (load() may already have moved it aside)
+        QVERIFY(!QFileInfo::exists(p.ignoreFile));
+        QVERIFY(d.save());
+        Data check(p);
+        check.load();
+        QCOMPARE(check.historyCount("alpha"), 1);  // the written use was not replayed
+        QVERIFY(check.isIgnored("noise"));
+    }
+
     void data_saveWaitsForOtherSaverAndKeepsChanges()
     {
         QTemporaryDir tmp;

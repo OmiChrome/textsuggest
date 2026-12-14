@@ -14,7 +14,8 @@ mkdir -p "$XDG_RUNTIME_DIR"
 # A fixed display name makes the per-display socket path predictable.
 export WAYLAND_DISPLAY=ts-test
 unset DISPLAY
-sock="$XDG_RUNTIME_DIR/textsuggest-ts-test.sock"
+# Name: readable display prefix plus the first 12 hex digits of sha256(display).
+sock="$XDG_RUNTIME_DIR/textsuggest-ts-test-$(printf '%s' ts-test | sha256sum | cut -c1-12).sock"
 lock="$sock.lock"
 chmod 700 "$XDG_RUNTIME_DIR"
 
@@ -72,9 +73,12 @@ timeout 5 "$bin" --quit || fail "--quit after recovery failed"
 # a non-interactive shell starts background jobs with SIGINT ignored. Ctrl-C in a
 # terminal takes the same path.)
 marker="$work/late-marker"
-"$bin" --stdout --word "\$ sleep 1; touch '$marker'" >/dev/null 2>&1 &
+started="$work/started-marker"
+"$bin" --stdout --word "\$ touch '$started'; sleep 1; touch '$marker'" >/dev/null 2>&1 &
 cpid=$!
-sleep 0.4
+# Only stop it once the command is really running, or the test proves nothing.
+for _ in $(seq 50); do [ -e "$started" ] && break; sleep 0.1; done
+[ -e "$started" ] || fail "the \$ command never started"
 kill -TERM "$cpid"
 wait "$cpid" 2>/dev/null
 sleep 1.2

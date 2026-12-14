@@ -134,8 +134,9 @@ void Data::load()
     m_custom.clear();
     m_history.clear();
     m_ignored.clear();
-    m_pending.clear();
     m_lastError.clear();
+    // m_pending is kept: changes a failed save could not write yet are replayed
+    // onto the fresh state below and written by the next save.
 
     QJsonDocument doc;
     QString error;
@@ -157,6 +158,13 @@ void Data::load()
     if (!readIgnored(m_paths.ignoreFile, m_ignored, error)) {
         quarantine(m_paths.ignoreFile);
         m_lastError = error;
+    }
+    for (const Change &c : std::as_const(m_pending)) {
+        switch (c.kind) {
+        case Change::Use: ++m_history[c.word]; break;
+        case Change::Forget: m_history.remove(c.word); break;
+        case Change::Ignore: m_ignored.insert(c.word); break;
+        }
     }
 }
 
@@ -215,29 +223,33 @@ bool Data::save(QString *error)
         }
     }
 
-    bool ok = true;
+    // Each file is committed on its own; drop from the queue exactly the changes
+    // that reached disk, so a retry never replays an already-written use.
     if (historyChanged) {
         QJsonObject obj;
         for (auto it = history.cbegin(); it != history.cend(); ++it)
             obj.insert(it.key(), it.value());
-        ok = writeJson(m_paths.historyFile, obj, err);
+        if (!writeJson(m_paths.historyFile, obj, err)) {
+            if (error)
+                *error = err;
+            return false;  // nothing written yet: keep the whole queue
+        }
+        m_pending.removeIf([](const Change &c) { return c.kind != Change::Ignore; });
+        m_history = history;
     }
-    if (ok && ignoreChanged) {
+    if (ignoreChanged) {
         QStringList sorted(ignored.cbegin(), ignored.cend());
         sorted.sort();
         QJsonArray array;
         for (const QString &w : std::as_const(sorted))
             array.append(w);
-        ok = writeJson(m_paths.ignoreFile, array, err);
+        if (!writeJson(m_paths.ignoreFile, array, err)) {
+            if (error)
+                *error = err;
+            return false;  // history (if any) is committed and dropped; ignores stay queued
+        }
+        m_ignored = ignored;
     }
-    if (!ok) {
-        if (error)
-            *error = err;
-        return false;
-    }
-
-    m_history = history;
-    m_ignored = ignored;
     m_pending.clear();
     return true;
 }

@@ -5,6 +5,7 @@
 #include <atomic>
 #include <csignal>
 #include <mutex>
+#include <pthread.h>
 #include <sys/types.h>
 #include <unistd.h>
 
@@ -54,15 +55,28 @@ ProcessResult runProcess(const QString &program, const QStringList &args, int ti
     if (!workingDir.isEmpty())
         proc.setWorkingDirectory(workingDir);
     // Own process group, so a timeout can stop the shell *and* everything it started.
-    proc.setChildProcessModifier([] { ::setpgid(0, 0); });
+    // SIGINT/SIGTERM stay blocked from before the child exists until its group is
+    // recorded, so the handler can never run in between and miss it. Pending signals
+    // are delivered on unblock. The child gets the original mask back before exec.
+    sigset_t stopSignals, previous;
+    sigemptyset(&stopSignals);
+    sigaddset(&stopSignals, SIGINT);
+    sigaddset(&stopSignals, SIGTERM);
+    ::pthread_sigmask(SIG_BLOCK, &stopSignals, &previous);
+    proc.setChildProcessModifier([previous] {
+        ::setpgid(0, 0);
+        ::sigprocmask(SIG_SETMASK, &previous, nullptr);
+    });
 
     proc.start(program, args);
     if (!proc.waitForStarted(2000)) {
+        ::pthread_sigmask(SIG_SETMASK, &previous, nullptr);
         result.error = proc.errorString();
         return result;
     }
     result.started = true;
     g_runningGroup.store(static_cast<pid_t>(proc.processId()));
+    ::pthread_sigmask(SIG_SETMASK, &previous, nullptr);
     if (input) {
         proc.write(*input);
         proc.closeWriteChannel();
