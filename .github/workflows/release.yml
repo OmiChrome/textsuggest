@@ -1,0 +1,41 @@
+name: Release
+
+# Push a tag like v5.0.0 to build on Arch Linux, run the tests and publish a GitHub release.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    steps:
+      - name: Install dependencies
+        run: pacman -Syu --noconfirm --needed base-devel git cmake qt6-base qt6-wayland github-cli
+      - uses: actions/checkout@v4
+      - name: Build and test
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
+          cmake --build build -j"$(nproc)"
+          QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure
+      - name: Package
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          DESTDIR="$PWD/stage" cmake --install build
+          strip stage/usr/bin/textsuggest
+          mkdir dist
+          tar -C stage -czf "dist/textsuggest-${version}-x86_64.tar.gz" usr
+          git config --global --add safe.directory "$PWD"
+          git archive --format=tar.gz --prefix="textsuggest-${version}/" -o "dist/textsuggest-${version}-src.tar.gz" HEAD
+          (cd dist && sha256sum * > SHA256SUMS)
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "TextSuggest ${GITHUB_REF_NAME#v} — Wayland / KDE Plasma" \
+            --notes-file packaging/RELEASE_NOTES.md
