@@ -14,12 +14,6 @@ namespace {
 constexpr int kFocusReturnDelayMs = 150;
 constexpr int kMaxDetailChars = 60;
 
-bool looksLikeProcessorInput(const QString &text)
-{
-    const QString t = text.trimmed();
-    return t.startsWith(QLatin1Char('=')) || t.startsWith(QLatin1Char('$'));
-}
-
 QString elide(const QString &s, int max)
 {
     return s.size() <= max ? s : s.left(max - 1) + QStringLiteral("…");
@@ -52,7 +46,7 @@ Launcher::Launcher(QObject *parent)
 void Launcher::show(const Options &options)
 {
     m_options = options;
-    m_backend = desktop::Backend::detect();
+    m_backend = desktop::Backend::detect(options.typer);
     m_data.load();
     m_languages = resolveLanguages(options);
 
@@ -80,7 +74,8 @@ void Launcher::show(const Options &options)
     m_popup.setQuery(query);
     refresh(query);
     if (m_backend.typer == desktop::Typer::None)
-        notice = QStringLiteral("Typing needs wtype (Wayland) or xdotool (X11). Install one and try again.");
+        notice = QStringLiteral("No typing tool: on KDE Plasma install ydotool and run ydotoold "
+                                "(systemctl --user enable --now ydotool).");
     m_popup.setNotice(notice);
     m_popup.present();
 }
@@ -183,14 +178,15 @@ void Launcher::accept(const QString &word, bool raw)
     if (word.trimmed().isEmpty())
         return;
 
-    // Enter on a typed query that matches nothing only makes sense for '=' and '$'.
-    if (m_popup.highlightedWord().isEmpty() && !looksLikeProcessorInput(word)) {
+    const bool unmatched = m_popup.highlightedWord().isEmpty();
+    const Expansion ex = expandText(m_data.expansionFor(word),
+                                    expandOptions(m_options.processing && !raw, ExpandMode::Full));
+    // A typed query with no suggestion is only worth typing if something processed it
+    // ('=' math, '$' command or an external processor); otherwise it is already in the app.
+    if (unmatched && ex.ok && ex.kind == Expansion::Kind::Literal) {
         m_popup.setNotice(QStringLiteral("Nothing to type: pick a suggestion first."));
         return;
     }
-
-    const Expansion ex = expandText(m_data.expansionFor(word),
-                                    expandOptions(m_options.processing && !raw, ExpandMode::Full));
     if (!ex.ok) {
         m_popup.setNotice(ex.error);
         return;
@@ -215,19 +211,11 @@ void Launcher::accept(const QString &word, bool raw)
 
 void Launcher::typeOut(const QString &text)
 {
-    if (m_backend.typer == desktop::Typer::None) {
-        desktop::notify(QStringLiteral("TextSuggest"),
-                        QStringLiteral("No typing tool found. Install wtype (Wayland) or xdotool (X11)."));
+    QString error;
+    if (!desktop::typeText(m_backend, text, &error)) {
+        desktop::notify(QStringLiteral("TextSuggest"), error);
+        std::fprintf(stderr, "textsuggest: %s\n", qPrintable(error));
         m_exitCode = 1;
-        return;
-    }
-    for (const desktop::Invocation &step : desktop::typeInvocations(m_backend, text)) {
-        if (!desktop::run(step)) {
-            desktop::notify(QStringLiteral("TextSuggest"),
-                            QStringLiteral("Could not type with %1.").arg(step.program));
-            m_exitCode = 1;
-            return;
-        }
     }
 }
 

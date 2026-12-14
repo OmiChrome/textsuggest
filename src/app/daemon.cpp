@@ -3,6 +3,8 @@
 #include "app/cli.h"
 
 #include <QCoreApplication>
+#include <QFileInfo>
+#include <QStandardPaths>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QLocalSocket>
@@ -12,9 +14,20 @@
 namespace ts {
 namespace {
 
+// A full path inside the per-user runtime dir ($XDG_RUNTIME_DIR, mode 0700, owned by us).
+// A bare name would resolve under the shared /tmp, where another user could bind it first
+// and receive the words we send. Empty when no private runtime dir is available.
 QString serverName()
 {
-    return QStringLiteral("textsuggest-%1").arg(static_cast<unsigned>(::getuid()));
+    const QString dir = QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation);
+    if (dir.isEmpty())
+        return {};
+    const QFileInfo info(dir);
+    if (!info.isDir() || info.ownerId() != ::getuid() ||
+        (info.permissions() & (QFile::ReadGroup | QFile::WriteGroup | QFile::ExeGroup |
+                               QFile::ReadOther | QFile::WriteOther | QFile::ExeOther)))
+        return {};
+    return dir + QStringLiteral("/textsuggest.sock");
 }
 
 } // namespace
@@ -36,6 +49,8 @@ Daemon::Daemon(Launcher *launcher, QObject *parent) : QObject(parent), m_launche
 
 bool Daemon::listen()
 {
+    if (serverName().isEmpty())
+        return false;
     // Check first: with UserAccessOption, Qt binds in a private directory and then
     // renames the socket into place, which would silently replace a live daemon.
     if (isRunning())
@@ -47,6 +62,8 @@ bool Daemon::listen()
 
 bool Daemon::isRunning()
 {
+    if (serverName().isEmpty())
+        return false;
     QLocalSocket socket;
     socket.connectToServer(serverName());
     return socket.waitForConnected(300);
@@ -54,6 +71,8 @@ bool Daemon::isRunning()
 
 bool Daemon::forward(const QStringList &args)
 {
+    if (serverName().isEmpty())
+        return false;
     QLocalSocket socket;
     socket.connectToServer(serverName());
     if (!socket.waitForConnected(300))

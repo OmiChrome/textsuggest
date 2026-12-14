@@ -29,6 +29,7 @@ public:
     // Missing files count as empty. A file that cannot be parsed is moved aside
     // (name.broken-<time>) and reported through lastError().
     void load();
+    // Writes history and the ignore list. custom-words.json is only ever read.
     bool save(QString *error = nullptr);
 
     const QMap<QString, QString> &customWords() const { return m_custom; }

@@ -141,10 +141,6 @@ bool Data::save(QString *error)
 {
     QDir().mkpath(m_paths.configDir);
 
-    QJsonObject custom;
-    for (auto it = m_custom.cbegin(); it != m_custom.cend(); ++it)
-        custom.insert(it.key(), it.value());
-
     QJsonObject history;
     for (auto it = m_history.cbegin(); it != m_history.cend(); ++it)
         history.insert(it.key(), it.value());
@@ -156,8 +152,9 @@ bool Data::save(QString *error)
         ignoredArray.append(w);
 
     QString err;
-    const bool ok = writeJson(m_paths.customWordsFile, custom, err) &&
-                    writeJson(m_paths.historyFile, history, err) &&
+    // Custom words are the user's file: never rewritten here, so edits made while
+    // the popup is open survive.
+    const bool ok = writeJson(m_paths.historyFile, history, err) &&
                     writeJson(m_paths.ignoreFile, ignoredArray, err);
     if (!ok && error)
         *error = err;

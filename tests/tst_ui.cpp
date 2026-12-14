@@ -3,6 +3,8 @@
 #include "app/launcher.h"
 #include "ui/popup.h"
 
+#include <QApplication>
+#include <QDir>
 #include <QLineEdit>
 #include <QPainter>
 #include <QTemporaryDir>
@@ -110,6 +112,57 @@ private slots:
         painter.drawPixmap(0, 0, popup.grab());
         painter.end();
         QVERIFY(canvas.save(path));
+    }
+
+    void launcher_unmatchedQueryReachesExternalProcessor()
+    {
+        // Processor that accepts "up:..." and upper-cases it.
+        const QString dir = m_config->path() + "/textsuggest/processors";
+        QDir().mkpath(dir);
+        QFile f(dir + "/upper");
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write("#!/bin/sh\nif [ \"$1\" = matches ]; then case \"$2\" in up:*) exit 0;; esac; exit 1; fi\n"
+                "printf '%s' \"${2#up:}\" | tr a-z A-Z\n");
+        f.close();
+        f.setPermissions(f.permissions() | QFile::ExeOwner);
+
+        auto findPopup = [] {
+            for (QWidget *w : QApplication::topLevelWidgets())
+                if (auto *p = qobject_cast<Popup *>(w))
+                    return p;
+            return static_cast<Popup *>(nullptr);
+        };
+
+        // No suggestion and no processor: Enter must not close or type.
+        {
+            Launcher launcher;
+            QSignalSpy done(&launcher, &Launcher::done);
+            Options o;
+            o.word = QStringLiteral("zzqqxxj");
+            launcher.show(o);
+            Popup *popup = findPopup();
+            QVERIFY(popup && popup->isVisible());
+            QVERIFY(popup->highlightedWord().isEmpty());
+            QTest::keyClick(popup->findChild<QLineEdit *>(), Qt::Key_Return);
+            QTest::qWait(300);
+            QCOMPARE(done.count(), 0);
+            QVERIFY(popup->isVisible());
+            popup->dismiss();
+        }
+
+        // A processor accepts it: Enter proceeds to typing (which fails here: no display tools).
+        {
+            Launcher launcher;
+            QSignalSpy done(&launcher, &Launcher::done);
+            Options o;
+            o.word = QStringLiteral("up:abc");
+            launcher.show(o);
+            Popup *popup = findPopup();
+            QVERIFY(popup && popup->highlightedWord().isEmpty());
+            QTest::keyClick(popup->findChild<QLineEdit *>(), Qt::Key_Return);
+            QVERIFY(done.wait(2000));
+            QVERIFY(!popup->isVisible());
+        }
     }
 
     void launcher_printOnlyUsesDictionaryAndCustomWords()

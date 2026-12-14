@@ -78,7 +78,8 @@ int main(int argc, char **argv)
     if (cmd.mode == ts::Command::Mode::Daemon) {
         ts::Daemon daemon(&launcher);
         if (!daemon.listen()) {
-            printText(QStringLiteral("TextSuggest daemon is already running."), stderr);
+            printText(QStringLiteral("TextSuggest daemon is already running, or there is no private runtime "
+                                     "directory ($XDG_RUNTIME_DIR) for its socket."), stderr);
             return 0;
         }
         return app.exec();

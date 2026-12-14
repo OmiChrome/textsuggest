@@ -3,14 +3,15 @@
 pkgname=textsuggest
 pkgver=5.0.0
 pkgrel=1
+install=textsuggest.install
 pkgdesc="Universal autocomplete and text expansion for Wayland (KDE Plasma) and X11"
 arch=('x86_64' 'aarch64')
 url="https://github.com/OmiChrome/textsuggest"
 license=('GPL-3.0-or-later')
-depends=('qt6-base' 'qt6-wayland' 'wl-clipboard' 'wtype')
+depends=('qt6-base' 'qt6-wayland' 'wl-clipboard' 'ydotool')
 makedepends=('cmake')
 optdepends=(
-    'ydotool: typing fallback if wtype is not supported by the compositor'
+    'wtype: typing on wlroots compositors (Sway, Hyprland); KWin does not support it'
     'libnotify: desktop notifications for errors (notify-send)'
     'xdotool: typing in an X11 session'
     'xclip: reading the selection in an X11 session'

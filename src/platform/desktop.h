@@ -16,8 +16,12 @@ struct Backend {
     Session session = Session::Unknown;
     Typer typer = Typer::None;
     bool canReadSelection = false;
+    bool canPaste = false;  // wl-copy + wl-paste, used for non-ASCII text with ydotool
 
-    static Backend detect();
+    // Picks the first tool that works here. `preferredTyper` (or $TEXTSUGGEST_TYPER) may
+    // force "wtype", "ydotool" or "xdotool"; empty or "auto" detects. On Wayland, wtype is
+    // only chosen when the compositor supports its protocol (KWin does not).
+    static Backend detect(const QString &preferredTyper = {});
 };
 
 struct Invocation {
@@ -29,6 +33,14 @@ struct Invocation {
 QList<Invocation> typeInvocations(const Backend &backend, const QString &text);
 Invocation selectPreviousWordInvocation(const Backend &backend);
 Invocation readSelectionInvocation(const Backend &backend);
+
+// "auto"/"" -> None (detect); false for an unknown name.
+bool parseTyper(const QString &name, Typer *out);
+// True when the text must be pasted instead of typed with this backend.
+bool needsPaste(const Backend &backend, const QString &text);
+// Types the text into the focused window, pasting via the clipboard when needed
+// (the previous clipboard text is restored). Never types a partial fallback.
+bool typeText(const Backend &backend, const QString &text, QString *error);
 
 bool run(const Invocation &invocation, int timeoutMs = 3000);
 QString readPrimarySelection(const Backend &backend);

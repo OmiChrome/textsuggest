@@ -9,6 +9,7 @@
 #include <QStandardPaths>
 #include <QStringConverter>
 #include <QDir>
+#include <QThread>
 
 namespace ts::desktop {
 namespace {
@@ -20,6 +21,7 @@ constexpr int kKeyLeftCtrl = 29;
 constexpr int kKeyLeftShift = 42;
 constexpr int kKeyLeft = 105;
 constexpr int kKeyReturn = 28;
+constexpr int kKeyV = 47;
 
 bool hasProgram(const char *name)
 {
@@ -28,23 +30,67 @@ bool hasProgram(const char *name)
 
 } // namespace
 
-Backend Backend::detect()
+// wtype parses its arguments, connects, and checks for zwp_virtual_keyboard_manager_v1
+// before running anything, so "sleep 1 ms" types nothing but fails on compositors
+// without the protocol. KWin (KDE Plasma) is one of them.
+static bool wtypeWorks()
+{
+    static int cached = -1;
+    if (cached < 0)
+        cached = runProcess(QStringLiteral("wtype"), {QStringLiteral("-s"), QStringLiteral("1")}, 1500).ok() ? 1 : 0;
+    return cached == 1;
+}
+
+bool parseTyper(const QString &name, Typer *out)
+{
+    const QString n = name.trimmed().toLower();
+    if (n.isEmpty() || n == QLatin1String("auto")) *out = Typer::None;
+    else if (n == QLatin1String("wtype")) *out = Typer::Wtype;
+    else if (n == QLatin1String("ydotool")) *out = Typer::Ydotool;
+    else if (n == QLatin1String("xdotool")) *out = Typer::Xdotool;
+    else return false;
+    return true;
+}
+
+Backend Backend::detect(const QString &preferredTyper)
 {
     Backend b;
+    Typer forced = Typer::None;
+    parseTyper(preferredTyper.isEmpty() ? qEnvironmentVariable("TEXTSUGGEST_TYPER") : preferredTyper, &forced);
+
     if (!qEnvironmentVariable("WAYLAND_DISPLAY").isEmpty()) {
         b.session = Session::Wayland;
-        if (hasProgram("wtype"))
-            b.typer = Typer::Wtype;
-        else if (hasProgram("ydotool"))
-            b.typer = Typer::Ydotool;
         b.canReadSelection = hasProgram("wl-paste");
+        b.canPaste = hasProgram("wl-copy") && b.canReadSelection;
+        if (forced != Typer::None) {
+            if (hasProgram(forced == Typer::Wtype ? "wtype" : forced == Typer::Ydotool ? "ydotool" : "xdotool"))
+                b.typer = forced;
+        } else if (hasProgram("wtype") && wtypeWorks()) {
+            b.typer = Typer::Wtype;
+        } else if (hasProgram("ydotool")) {
+            b.typer = Typer::Ydotool;
+        }
     } else if (!qEnvironmentVariable("DISPLAY").isEmpty()) {
         b.session = Session::X11;
+        b.canReadSelection = hasProgram("xclip");
         if (hasProgram("xdotool"))
             b.typer = Typer::Xdotool;
-        b.canReadSelection = hasProgram("xclip");
     }
     return b;
+}
+
+bool needsPaste(const Backend &backend, const QString &text)
+{
+    // ydotool maps bytes onto a US key table: anything outside printable ASCII
+    // (é, ü, emoji, CJK...) cannot be typed with it, so it goes through the clipboard.
+    if (backend.typer != Typer::Ydotool)
+        return false;
+    for (const QChar c : text) {
+        const ushort u = c.unicode();
+        if ((u < 0x20 && u != '\n' && u != '\t' && u != '\r') || u > 0x7E)
+            return true;
+    }
+    return false;
 }
 
 QList<Invocation> typeInvocations(const Backend &backend, const QString &text)
@@ -52,6 +98,16 @@ QList<Invocation> typeInvocations(const Backend &backend, const QString &text)
     QList<Invocation> steps;
     if (backend.typer == Typer::None || text.isEmpty())
         return steps;
+
+    if (needsPaste(backend, text)) {
+        if (!backend.canPaste)
+            return steps;  // refuse rather than type a mangled prefix
+        steps.append({QStringLiteral("wl-copy"), {QStringLiteral("--"), text}});
+        steps.append({QStringLiteral("ydotool"),
+                      {QStringLiteral("key"), QStringLiteral("%1:1").arg(kKeyLeftCtrl), QStringLiteral("%1:1").arg(kKeyV),
+                       QStringLiteral("%1:0").arg(kKeyV), QStringLiteral("%1:0").arg(kKeyLeftCtrl)}});
+        return steps;
+    }
 
     // Newlines become Return key presses; everything else is typed as text.
     // The "--" stops option parsing, so text beginning with "-" is typed too.
@@ -132,6 +188,47 @@ Invocation readSelectionInvocation(const Backend &backend)
     if (backend.session == Session::X11)
         return {QStringLiteral("xclip"), {QStringLiteral("-o"), QStringLiteral("-selection"), QStringLiteral("primary")}};
     return {};
+}
+
+bool typeText(const Backend &backend, const QString &text, QString *error)
+{
+    auto fail = [error](const QString &why) {
+        if (error)
+            *error = why;
+        return false;
+    };
+    if (backend.typer == Typer::None)
+        return fail(QStringLiteral("No typing tool found. On KDE Plasma install ydotool and start ydotoold; "
+                                   "on other Wayland desktops wtype; on X11 xdotool."));
+
+    const QList<Invocation> steps = typeInvocations(backend, text);
+    if (steps.isEmpty())
+        return fail(QStringLiteral("This text has non-ASCII characters and needs wl-clipboard to be pasted."));
+
+    const bool paste = needsPaste(backend, text);
+    ProcessResult saved;
+    if (paste)
+        saved = runProcess(QStringLiteral("wl-paste"), {QStringLiteral("--no-newline"), QStringLiteral("--type"),
+                                                        QStringLiteral("text/plain")}, 1000);
+
+    for (const Invocation &step : steps) {
+        const ProcessResult r = runProcess(step.program, step.args, 5000);
+        if (!r.ok()) {
+            QString why = QStringLiteral("%1 failed").arg(step.program);
+            if (!r.error.isEmpty())
+                why += QStringLiteral(": ") + r.error;
+            if (step.program == QLatin1String("ydotool"))
+                why += QStringLiteral(" (is ydotoold running? systemctl --user enable --now ydotool)");
+            return fail(why);
+        }
+    }
+
+    if (paste && saved.ok()) {
+        // Give the app time to read the clipboard before putting the old text back.
+        QThread::msleep(400);
+        runProcess(QStringLiteral("wl-copy"), {QStringLiteral("--"), saved.output}, 1000);
+    }
+    return true;
 }
 
 bool run(const Invocation &invocation, int timeoutMs)

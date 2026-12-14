@@ -10,7 +10,7 @@ Version 5 is a rewrite of the original TextSuggest (X11 + Qt 5 + dbus-c++) for m
 
 | | v4 (original) | v5 |
 |---|---|---|
-| Wayland / KDE Plasma 6 | ✗ | ✓ (`wl-paste` + `wtype`, `ydotool` fallback) |
+| Wayland / KDE Plasma 6 | ✗ | ✓ (`wl-paste` + `ydotool`; `wtype` on wlroots compositors) |
 | X11 | ✓ | ✓ (`xclip` + `xdotool`) |
 | Toolkit | Qt 5, dbus-c++, xcb, libxdo | Qt 6 only |
 | Processes | server + UI over D-Bus | one binary, optional resident daemon |
@@ -27,12 +27,18 @@ cd textsuggest/packaging/arch
 makepkg -si
 ```
 
-This pulls in `qt6-base`, `qt6-wayland`, `wl-clipboard` and `wtype`, builds, runs the test suite and installs.
-Optional: `sudo pacman -S libnotify` for error notifications, `ydotool` as a typing fallback.
+This pulls in `qt6-base`, `qt6-wayland`, `wl-clipboard` and `ydotool`, builds, runs the test suite and installs.
+Optional: `sudo pacman -S libnotify` for error notifications.
+
+> **Why ydotool?** KWin does not implement the Wayland virtual-keyboard protocol, so `wtype` cannot type
+> on KDE Plasma. `ydotool` sends key events through the kernel (`/dev/uinput`) and works on any desktop.
+> It types ASCII directly; other text (é, ü, emoji, CJK) is pasted via the clipboard, which is then restored.
+> TextSuggest checks whether `wtype` works and uses it on compositors that support it (Sway, Hyprland).
 
 ### Other distributions
 
-Needs Qt ≥ 6.4 and CMake, plus `wl-clipboard` + `wtype` on Wayland (or `xclip` + `xdotool` on X11).
+Needs Qt ≥ 6.4 and CMake, plus `wl-clipboard` and `ydotool` (KDE, GNOME) or `wtype` (wlroots) on Wayland,
+or `xclip` + `xdotool` on X11.
 
 ```bash
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
@@ -42,15 +48,20 @@ sudo cmake --install build
 
 ## Set up on KDE Plasma
 
-1. **Start the daemon at login** (makes the popup appear instantly):
+1. **Enable the typing service** (once, as your user):
+   ```bash
+   systemctl --user enable --now ydotool
+   ```
+   If typing later reports a permission error on `/dev/uinput`, reboot once so ydotool's udev rule applies.
+2. **Start the TextSuggest daemon at login** (makes the popup appear instantly):
    ```bash
    textsuggest --install-autostart
    textsuggest --daemon &
    ```
-2. **Bind a shortcut:** *System Settings → Keyboard → Shortcuts → Add New → Command or Script*,
+3. **Bind a shortcut:** *System Settings → Keyboard → Shortcuts → Add New → Command or Script*,
    command `textsuggest`, then assign a key such as <kbd>Meta</kbd>+<kbd>Space</kbd>.
    Variant: `textsuggest --select-previous-word` selects the word before the cursor for you, so you do not need to select it first.
-3. If the popup appears but does not take keyboard focus, add a KWin rule:
+4. If the popup appears but does not take keyboard focus, add a KWin rule:
    *System Settings → Window Management → Window Rules → Add New*, match *Window class* `textsuggest`,
    add *Focus stealing prevention → Force → None*.
 
@@ -115,6 +126,7 @@ textsuggest [options] [word]
   --no-history               Do not record usage or rank by it
   --custom-words-only        Only suggest custom words
   --no-processing            Type expansions literally
+  --typer <tool>             auto (default), ydotool, wtype or xdotool; also $TEXTSUGGEST_TYPER
   --system-theme             Use your desktop colours instead of the dark theme
   --stdout                   Print the result instead of typing it
   --daemon                   Stay resident so later calls appear instantly
@@ -124,7 +136,11 @@ textsuggest [options] [word]
 
 ## Troubleshooting
 
-- **Nothing gets typed:** check `wtype --version` works in your session. If your compositor rejects the virtual keyboard protocol, install `ydotool` and run `ydotoold` (TextSuggest uses it when `wtype` is missing).
+- **Nothing gets typed:** run `systemctl --user status ydotool`; it must be active. Try `ydotool type hello` in a text field.
+  The error TextSuggest shows (as a notification, or on stderr) names the tool that failed.
+- **Wrong characters on a non-US keyboard layout:** ydotool's `type` maps ASCII onto US key positions, so on
+  layouts such as AZERTY or Dvorak some letters can come out wrong. Non-ASCII text is already pasted instead.
+  This is a known ydotool limitation.
 - **The popup shows no word:** some apps do not set the primary selection. Type into the popup instead, or use `--select-previous-word`.
 - **Quick self-test without a window:** `textsuggest --stdout --word "= 6*7"` prints `42`.
 
@@ -136,7 +152,7 @@ QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure
 ```
 
 Tests cover fuzzy ranking, the math evaluator, corrupt/oddly-shaped JSON, the processor protocol, the exact
-`wtype`/`ydotool`/`xdotool` argument lists (run against a fake `wtype`), the popup's keyboard handling, and the
+`wtype`/`ydotool`/`xdotool` argument lists (run against a fake `wtype`), the clipboard path for non-ASCII text, killing a timed-out command's children, the popup's keyboard handling, and the
 daemon lifecycle (duplicate start, forwarding, quit, recovery after a crash).
 
 ## Credits

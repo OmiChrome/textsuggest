@@ -6,6 +6,7 @@
 #include "core/fuzzy.h"
 #include "core/lexicon.h"
 #include "core/mathexpr.h"
+#include "core/process.h"
 #include "core/suggester.h"
 #include "platform/desktop.h"
 
@@ -371,6 +372,35 @@ printf '%s\n' "$2" | sed 's/^shout://' | tr a-z A-Z
         QVERIFY(found.value("tool").startsWith(tmp.path() + "/a/"));
     }
 
+    void process_timeoutKillsWholeProcessGroup()
+    {
+        // The shell backgrounds a child that would write a marker after the timeout.
+        QTemporaryDir tmp;
+        const QString marker = tmp.path() + "/late";
+        const ProcessResult r = runProcess("/bin/sh", {"-c", "(sleep 1; touch '" + marker + "') & wait"}, 200);
+        QVERIFY(r.timedOut);
+        QTest::qWait(1500);
+        QVERIFY2(!QFile::exists(marker), "a child of the timed-out command kept running");
+    }
+
+    void data_saveNeverRewritesCustomWords()
+    {
+        QTemporaryDir tmp;
+        const Paths p = pathsIn(tmp.path());
+        writeFile(p.customWordsFile, R"({"a": "one"})");
+        Data d(p);
+        d.load();
+        // The user edits the file while the popup is open...
+        writeFile(p.customWordsFile, R"({"a": "one", "b": "two"})");
+        d.recordUse("a");
+        d.ignore("x");
+        d.forget("y");
+        QVERIFY(d.save());
+        QFile f(p.customWordsFile);
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        QVERIFY(f.readAll().contains("\"b\""));
+    }
+
     // ---- desktop backend --------------------------------------------------
 
     void desktop_typeInvocationsForWtype()
@@ -400,6 +430,41 @@ printf '%s\n' "$2" | sed 's/^shout://' | tr a-z A-Z
         const auto crlf = desktop::typeInvocations(b, "a\r\nb");
         QCOMPARE(crlf.size(), 3);
         QCOMPARE(crlf.at(0).args.last(), QStringLiteral("a"));
+    }
+
+    void desktop_ydotoolPastesNonAscii()
+    {
+        desktop::Backend b;
+        b.session = desktop::Session::Wayland;
+        b.typer = desktop::Typer::Ydotool;
+        b.canPaste = true;
+
+        QVERIFY(!desktop::needsPaste(b, "plain ascii\nline two"));
+        QCOMPARE(desktop::typeInvocations(b, "hello").first().args, (QStringList{"type", "--", "hello"}));
+
+        QVERIFY(desktop::needsPaste(b, QStringLiteral("café")));
+        const auto steps = desktop::typeInvocations(b, QStringLiteral("café 🙂"));
+        QCOMPARE(steps.size(), 2);
+        QCOMPARE(steps.at(0).program, QStringLiteral("wl-copy"));
+        QCOMPARE(steps.at(0).args, (QStringList{"--", QStringLiteral("café 🙂")}));
+        QCOMPARE(steps.at(1).args, (QStringList{"key", "29:1", "47:1", "47:0", "29:0"}));  // Ctrl+V
+
+        b.canPaste = false;  // no wl-clipboard: refuse instead of typing a mangled prefix
+        QVERIFY(desktop::typeInvocations(b, QStringLiteral("café")).isEmpty());
+
+        desktop::Backend wt;
+        wt.typer = desktop::Typer::Wtype;
+        QVERIFY(!desktop::needsPaste(wt, QStringLiteral("café")));  // wtype handles Unicode itself
+    }
+
+    void desktop_parseTyper()
+    {
+        desktop::Typer t = desktop::Typer::Wtype;
+        QVERIFY(desktop::parseTyper("", &t));
+        QCOMPARE(t, desktop::Typer::None);
+        QVERIFY(desktop::parseTyper("YDOTOOL", &t));
+        QCOMPARE(t, desktop::Typer::Ydotool);
+        QVERIFY(!desktop::parseTyper("xdg", &t));
     }
 
     void desktop_selectionCommands()
@@ -484,6 +549,12 @@ printf '%s\n' "$2" | sed 's/^shout://' | tr a-z A-Z
         QCOMPARE(parseCommandLine({"--install-autostart"}).mode, Command::Mode::InstallAutostart);
         QCOMPARE(parseCommandLine({"--help"}).mode, Command::Mode::Help);
         QCOMPARE(parseCommandLine({"--version"}).mode, Command::Mode::Version);
+    }
+
+    void cli_typerOption()
+    {
+        QCOMPARE(parseCommandLine({"--typer", "ydotool"}).options.typer, QStringLiteral("ydotool"));
+        QCOMPARE(parseCommandLine({"--typer", "nope"}).mode, Command::Mode::Error);
     }
 
     void cli_rejectsUnknownOptions()

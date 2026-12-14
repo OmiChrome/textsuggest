@@ -8,12 +8,13 @@ cd textsuggest/packaging/arch && makepkg -si
 
 ### Or use the prebuilt x86_64 tarball
 ```bash
-sudo pacman -S --needed qt6-base qt6-wayland wl-clipboard wtype
+sudo pacman -S --needed qt6-base qt6-wayland wl-clipboard ydotool
+systemctl --user enable --now ydotool
 sudo tar -C / -xzf textsuggest-5.0.0-x86_64.tar.gz
 ```
 
 ### Highlights
-- Wayland support: reads the selection with `wl-paste` and types with `wtype` (falls back to `ydotool`). X11 support via `xclip` + `xdotool`.
+- Wayland support: reads the selection with `wl-paste`. Types with `ydotool` on KDE Plasma, where KWin cannot run `wtype`. Non-ASCII text is pasted via the clipboard, and the clipboard is restored afterwards. `wtype` is used where the compositor supports it. X11 support via `xclip` + `xdotool`.
 - Instant popups with `--daemon`, plus `--install-autostart` to start the daemon at login.
 - A soft dark theme that is easy on the eyes (`--system-theme` uses your KDE colours instead).
 - A live preview of what will be typed. Math is built in and safe: no more `python3 -c` on your text.
@@ -21,4 +22,4 @@ sudo tar -C / -xzf textsuggest-5.0.0-x86_64.tar.gz
 
 See the README for KDE shortcut setup and usage.
 
-**Verification status:** all automated tests pass, covering core logic, the popup, the daemon, and the exact `wtype` arguments. Typing into real apps on a live Plasma Wayland session has not been verified yet.
+**Verification status:** all automated tests pass, covering core logic, the popup, the daemon, and the exact `wtype`/`ydotool` arguments. Typing into real apps on a live Plasma Wayland session has not been verified yet.

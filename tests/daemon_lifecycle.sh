@@ -10,8 +10,8 @@ export QT_QPA_PLATFORM=offscreen
 work="$(mktemp -d)"
 export XDG_CONFIG_HOME="$work/config"
 export XDG_RUNTIME_DIR="$work/runtime"
-export TMPDIR="$work/tmp"   # QLocalServer puts its socket here; keeps the test isolated
-mkdir -p "$XDG_RUNTIME_DIR" "$TMPDIR"
+mkdir -p "$XDG_RUNTIME_DIR"
+sock="$XDG_RUNTIME_DIR/textsuggest.sock"
 chmod 700 "$XDG_RUNTIME_DIR"
 
 pids=()
@@ -28,7 +28,7 @@ start_daemon() {
     "$bin" --daemon >/dev/null 2>&1 &
     pids+=($!)
     for _ in $(seq 50); do
-        [ -S "$TMPDIR/textsuggest-$(id -u)" ] && return 0
+        [ -S "$sock" ] && return 0
         sleep 0.1
     done
     return 1
@@ -51,7 +51,7 @@ kill -0 "${pids[0]}" 2>/dev/null && fail "daemon still running after --quit"
 start_daemon || fail "second daemon did not start"
 kill -9 "${pids[-1]}"
 sleep 0.3
-[ -S "$TMPDIR/textsuggest-$(id -u)" ] || fail "expected a stale socket after SIGKILL"
+[ -S "$sock" ] || fail "expected a stale socket after SIGKILL"
 timeout 5 "$bin" --quit >/dev/null 2>&1 && fail "--quit claimed success with no daemon"
 start_daemon || fail "daemon did not recover from stale socket"
 sleep 0.5

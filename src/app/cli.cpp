@@ -1,5 +1,7 @@
 #include "app/cli.h"
 
+#include "platform/desktop.h"
+
 #include <QCommandLineParser>
 #include <QDir>
 #include <QFile>
@@ -32,6 +34,9 @@ Command parseCommandLine(const QStringList &args)
         {QStringLiteral("custom-words-only"), QStringLiteral("Only suggest custom words.")},
         {QStringLiteral("no-processing"),
          QStringLiteral("Type expansions literally: no '=' math, '$' commands or processors.")},
+        {QStringLiteral("typer"),
+         QStringLiteral("Typing tool: auto, ydotool (KDE Plasma), wtype (wlroots compositors) or xdotool (X11)."),
+         QStringLiteral("tool")},
         {QStringLiteral("system-theme"),
          QStringLiteral("Use your desktop colours instead of the built-in dark theme.")},
         {QStringLiteral("stdout"),QStringLiteral("Print the text instead of typing it (for scripts and tests).")},
@@ -89,6 +94,12 @@ Command parseCommandLine(const QStringList &args)
     o.processing = !parser.isSet(QStringLiteral("no-processing"));
     o.printOnly = parser.isSet(QStringLiteral("stdout"));
     o.systemTheme = parser.isSet(QStringLiteral("system-theme"));
+    o.typer = parser.value(QStringLiteral("typer"));
+    desktop::Typer ignored;
+    if (!desktop::parseTyper(o.typer, &ignored)) {
+        cmd.mode = Command::Mode::Error;
+        cmd.text = QStringLiteral("Unknown --typer '%1': use auto, ydotool, wtype or xdotool.").arg(o.typer);
+    }
     return cmd;
 }
 
