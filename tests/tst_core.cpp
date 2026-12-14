@@ -54,13 +54,17 @@ struct FakeClipboard {
         const QString s = state();
         writeFile(tmp.path() + "/bin/wl-paste",
                   ("#!/bin/sh\nS='" + s + "'\n"
-                   "if [ \"$1\" = --list-types ]; then [ -f \"$S/list-fails\" ] && { echo 'Failed to connect to a Wayland server' >&2; exit 1; }; [ -f \"$S/type\" ] || { echo 'Nothing is copied' >&2; exit 1; }; cat \"$S/type\"; echo; exit 0; fi\n"
-                   "[ -f \"$S/data\" ] || exit 1\ncat \"$S/data\"\n").toUtf8(), true);
+                   "empty() { if [ -f \"$S/empty-message\" ]; then cat \"$S/empty-message\" >&2; else echo 'Nothing is copied' >&2; fi; exit 1; }\n"
+                   "if [ \"$1\" = --list-types ]; then [ -f \"$S/list-fails\" ] && { echo 'Failed to connect to a Wayland server' >&2; exit 1; }; [ -f \"$S/type\" ] || empty; cat \"$S/type\"; echo; exit 0; fi\n"
+                   // swap-on-read: something else is copied between the listing and the read
+                   "if [ -f \"$S/swap-type\" ]; then mv \"$S/swap-type\" \"$S/type\"; mv \"$S/swap-data\" \"$S/data\"; fi\n"
+                   "if [ -f \"$S/probe-fails\" ] && [ -f \"$S/pasted\" ]; then echo 'Failed to connect to a Wayland server' >&2; exit 1; fi\n"
+                   "[ -f \"$S/data\" ] || empty\ncat \"$S/data\"\n").toUtf8(), true);
         writeFile(tmp.path() + "/bin/wl-copy",
                   ("#!/bin/sh\nS='" + s + "'\n"
                    "if [ \"$1\" = --clear ]; then rm -f \"$S/type\" \"$S/data\"; exit 0; fi\n"
                    "if [ \"$1\" = --type ]; then printf '%s' \"$2\" > \"$S/type\"; cat > \"$S/data\"; exit 0; fi\n"
-                   "printf 'text/plain;charset=utf-8' > \"$S/type\"; printf '%s' \"$2\" > \"$S/data\"\n").toUtf8(), true);
+                   "printf 'text/plain;charset=utf-8' > \"$S/type\"; printf '%s' \"$2\" > \"$S/data\"; touch \"$S/pasted\"\n").toUtf8(), true);
         writeFile(tmp.path() + "/bin/ydotool",
                   ("#!/bin/sh\nS='" + s + "'\necho \"$*\" >> \"$S/ydotool.log\"\n"
                    "[ -f \"$S/ydotool-fails\" ] && exit 1\nexit 0\n").toUtf8(), true);
@@ -805,6 +809,52 @@ printf '%s\n' "$2" | sed 's/^shout://' | tr a-z A-Z
             QCOMPARE(cb.read("data"), QByteArray("hunter2"));
             QCOMPARE(cb.read("ydotool.log"), QByteArray("<missing>"));
         }
+    }
+
+    void desktop_pasteAcceptsOldWlPasteEmptyMessage()
+    {
+        FakeClipboard clip;  // wl-paste 2.1 says "No selection" for an empty clipboard
+        writeFile(clip.state() + "/empty-message", "No selection\n");
+        QString error;
+        QVERIFY2(desktop::typeText(FakeClipboard::backend(), QStringLiteral("café"), &error), qPrintable(error));
+        QCOMPARE(clip.read("type"), QByteArray("<missing>"));  // cleared again, as it was
+    }
+
+    void desktop_pasteRefusedWhenSecretCopiedDuringSave()
+    {
+        FakeClipboard clip;
+        clip.set("text/plain;charset=utf-8", "notes");
+        // Between the listing and the read, a password manager copies a secret.
+        writeFile(clip.state() + "/swap-type", "text/plain;charset=utf-8\nx-kde-passwordManagerHint");
+        writeFile(clip.state() + "/swap-data", "hunter2");
+        QString error;
+        QVERIFY(!desktop::typeText(FakeClipboard::backend(), QStringLiteral("café"), &error));
+        QVERIFY2(error.contains("password"), qPrintable(error));
+        QCOMPARE(clip.read("ydotool.log"), QByteArray("<missing>"));  // nothing pasted
+        QCOMPARE(clip.read("data"), QByteArray("hunter2"));           // the secret is left alone
+        QVERIFY(clip.read("type").contains("x-kde-passwordManagerHint"));
+
+        // Any other change in between also means the bytes can't be trusted.
+        FakeClipboard other;
+        other.set("text/plain;charset=utf-8", "notes");
+        writeFile(other.state() + "/swap-type", "image/png");
+        writeFile(other.state() + "/swap-data", "PNG");
+        QVERIFY(!desktop::typeText(FakeClipboard::backend(), QStringLiteral("café"), &error));
+        QCOMPARE(other.read("ydotool.log"), QByteArray("<missing>"));
+        QCOMPARE(other.read("data"), QByteArray("PNG"));
+    }
+
+    void desktop_pasteReportsUnverifiedRestore()
+    {
+        FakeClipboard clip;
+        clip.set("text/plain;charset=utf-8", "notes");
+        writeFile(clip.state() + "/probe-fails", "");  // the check after pasting fails
+        QString error;
+        QVERIFY(!desktop::typeText(FakeClipboard::backend(), QStringLiteral("café"), &error));
+        QVERIFY2(error.startsWith("The text was pasted.") && error.contains("Could not check"), qPrintable(error));
+        QVERIFY(clip.read("ydotool.log").contains("key"));       // pasted once
+        QCOMPARE(clip.read("ydotool.log").count("key"), 1);       // and not repeated
+        QCOMPARE(clip.read("data"), QByteArray("café"));          // not overwritten blindly
     }
 
     void desktop_forcedTyperOnX11()

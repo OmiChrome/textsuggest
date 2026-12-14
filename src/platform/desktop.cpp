@@ -11,6 +11,8 @@
 #include <QDir>
 #include <QThread>
 
+#include <optional>
+
 namespace ts::desktop {
 namespace {
 
@@ -240,60 +242,88 @@ struct SavedClipboard {
     QByteArray data;
 };
 
+// wl-paste's own words for an empty clipboard: 2.2 and later, then 2.1.
+bool saysEmpty(const ProcessResult &r)
+{
+    return r.error.contains(QLatin1String("Nothing is copied")) || r.error.contains(QLatin1String("No selection"));
+}
+
+// The formats offered now, or nullopt if that cannot be told (an empty list is empty).
+std::optional<QStringList> offeredTypes()
+{
+    const ProcessResult types = runProcess(QStringLiteral("wl-paste"), {QStringLiteral("--list-types")}, 1000);
+    if (!types.started || types.timedOut)
+        return std::nullopt;
+    if (types.exitCode != 0)
+        return saysEmpty(types) ? std::optional<QStringList>(QStringList()) : std::nullopt;
+    return types.output.split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+}
+
 SavedClipboard saveClipboard()
 {
     SavedClipboard saved;
-    const ProcessResult types = runProcess(QStringLiteral("wl-paste"), {QStringLiteral("--list-types")}, 1000);
-    if (!types.started || types.timedOut)
-        return saved;
-    const QStringList offered = types.output.split(QLatin1Char('\n'), Qt::SkipEmptyParts);
-    if (types.exitCode != 0) {
-        // Only wl-paste's own "Nothing is copied" means empty; any other failure
-        // leaves the state unknown, so saved stays unreadable and nothing is replaced.
-        if (types.error.contains(QLatin1String("Nothing is copied"))) {
-            saved.readable = true;
-            saved.empty = true;
-        }
-        return saved;
-    }
-    if (offered.isEmpty()) {
+    const std::optional<QStringList> offered = offeredTypes();
+    if (!offered)
+        return saved;  // unknown state: saved stays unreadable and nothing is replaced
+    if (offered->isEmpty()) {
         saved.readable = true;
         saved.empty = true;
         return saved;
     }
     // A password manager marked this as secret. Restoring it would drop that mark,
     // and clipboard history (Klipper) would then keep the password: don't touch it.
-    if (offered.contains(QLatin1String("x-kde-passwordManagerHint"))) {
+    const QLatin1String secretHint("x-kde-passwordManagerHint");
+    if (offered->contains(secretHint)) {
         saved.sensitive = true;
         return saved;
     }
     for (const char *t : {"text/plain;charset=utf-8", "text/plain", "UTF8_STRING", "STRING", "TEXT"}) {
-        if (offered.contains(QLatin1String(t))) {
+        if (offered->contains(QLatin1String(t))) {
             saved.type = QLatin1String(t);
             break;
         }
     }
     if (saved.type.isEmpty())
-        saved.type = offered.first();
+        saved.type = offered->first();
     const ProcessResult data = runProcess(QStringLiteral("wl-paste"),
                                           {QStringLiteral("--no-newline"), QStringLiteral("--type"), saved.type}, 2000);
     if (!data.ok())
         return saved;
+    // Each wl-paste call sees the clipboard as it is then. If anything was copied
+    // between the listing and the read, the bytes may belong to another offer, maybe
+    // a secret: list again and keep them only if nothing changed.
+    const std::optional<QStringList> after = offeredTypes();
+    if (!after || *after != *offered) {
+        if (after && after->contains(secretHint))
+            saved.sensitive = true;
+        return saved;
+    }
     saved.readable = true;
     saved.data = data.rawOutput;
     return saved;
 }
 
+enum class Restore { Done, KeptNewer, Unverified, Failed };
+
 // Puts the saved clipboard back, unless something newer than our paste was copied.
-bool restoreClipboard(const SavedClipboard &saved, const QString &pasted)
+Restore restoreClipboard(const SavedClipboard &saved, const QString &pasted)
 {
     const ProcessResult now = runProcess(QStringLiteral("wl-paste"), {QStringLiteral("--no-newline"), QStringLiteral("--type"),
                                                                       QStringLiteral("text/plain")}, 1000);
-    if (!now.ok() || now.output != pasted)
-        return true;  // not provably ours any more (newer copy, image, cleared): keep it
-    if (saved.empty)
-        return runProcess(QStringLiteral("wl-copy"), {QStringLiteral("--clear")}, 1000).ok();
-    return runProcess(QStringLiteral("wl-copy"), {QStringLiteral("--type"), saved.type}, 2000, {}, &saved.data).ok();
+    if (!now.started || now.timedOut)
+        return Restore::Unverified;  // cannot tell whose it is: leave it, but say so
+    if (now.exitCode != 0) {
+        // Empty, or no text (an image, say): someone copied after us. Anything else: unknown.
+        if (saysEmpty(now) || now.error.contains(QLatin1String("No suitable type")))
+            return Restore::KeptNewer;
+        return Restore::Unverified;
+    }
+    if (now.output != pasted)
+        return Restore::KeptNewer;
+    const bool ok = saved.empty
+        ? runProcess(QStringLiteral("wl-copy"), {QStringLiteral("--clear")}, 1000).ok()
+        : runProcess(QStringLiteral("wl-copy"), {QStringLiteral("--type"), saved.type}, 2000, {}, &saved.data).ok();
+    return ok ? Restore::Done : Restore::Failed;
 }
 
 } // namespace
@@ -344,8 +374,12 @@ bool typeText(const Backend &backend, const QString &text, QString *error)
         // Give the app time to read the clipboard before putting the old content back.
         if (why.isEmpty())
             QThread::msleep(400);
-        if (!restoreClipboard(saved, text)) {
-            const QString lost = QStringLiteral("Your previous clipboard content could not be restored.");
+        const Restore restored = restoreClipboard(saved, text);
+        if (restored == Restore::Failed || restored == Restore::Unverified) {
+            const QString lost = restored == Restore::Failed
+                ? QStringLiteral("Your previous clipboard content could not be restored.")
+                : QStringLiteral("Could not check your clipboard afterwards, so your previous content was not "
+                                 "restored (it may still hold the pasted text).");
             return fail(why.isEmpty() ? QStringLiteral("The text was pasted. ") + lost : why + QStringLiteral(". ") + lost);
         }
     }
