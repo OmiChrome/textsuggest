@@ -235,6 +235,7 @@ namespace {
 struct SavedClipboard {
     bool readable = false;  // false: unknown state, so we must not replace it
     bool empty = false;
+    bool sensitive = false;  // holds a password manager's secret
     QString type;
     QByteArray data;
 };
@@ -246,9 +247,24 @@ SavedClipboard saveClipboard()
     if (!types.started || types.timedOut)
         return saved;
     const QStringList offered = types.output.split(QLatin1Char('\n'), Qt::SkipEmptyParts);
-    if (types.exitCode != 0 || offered.isEmpty()) {  // wl-paste fails when nothing is copied
+    if (types.exitCode != 0) {
+        // Only wl-paste's own "Nothing is copied" means empty; any other failure
+        // leaves the state unknown, so saved stays unreadable and nothing is replaced.
+        if (types.error.contains(QLatin1String("Nothing is copied"))) {
+            saved.readable = true;
+            saved.empty = true;
+        }
+        return saved;
+    }
+    if (offered.isEmpty()) {
         saved.readable = true;
         saved.empty = true;
+        return saved;
+    }
+    // A password manager marked this as secret. Restoring it would drop that mark,
+    // and clipboard history (Klipper) would then keep the password: don't touch it.
+    if (offered.contains(QLatin1String("x-kde-passwordManagerHint"))) {
+        saved.sensitive = true;
         return saved;
     }
     for (const char *t : {"text/plain;charset=utf-8", "text/plain", "UTF8_STRING", "STRING", "TEXT"}) {
@@ -303,6 +319,9 @@ bool typeText(const Backend &backend, const QString &text, QString *error)
     SavedClipboard saved;
     if (paste) {
         saved = saveClipboard();
+        if (saved.sensitive)
+            return fail(QStringLiteral("Your clipboard holds a password, so the text was not pasted "
+                                       "(it has non-ASCII characters, which ydotool cannot type)."));
         if (!saved.readable)
             return fail(QStringLiteral("Could not read your clipboard, so the text was not pasted "
                                        "(it has non-ASCII characters, which ydotool cannot type)."));

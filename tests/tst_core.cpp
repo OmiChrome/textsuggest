@@ -54,7 +54,7 @@ struct FakeClipboard {
         const QString s = state();
         writeFile(tmp.path() + "/bin/wl-paste",
                   ("#!/bin/sh\nS='" + s + "'\n"
-                   "if [ \"$1\" = --list-types ]; then [ -f \"$S/type\" ] || { echo 'Nothing is copied' >&2; exit 1; }; cat \"$S/type\"; echo; exit 0; fi\n"
+                   "if [ \"$1\" = --list-types ]; then [ -f \"$S/list-fails\" ] && { echo 'Failed to connect to a Wayland server' >&2; exit 1; }; [ -f \"$S/type\" ] || { echo 'Nothing is copied' >&2; exit 1; }; cat \"$S/type\"; echo; exit 0; fi\n"
                    "[ -f \"$S/data\" ] || exit 1\ncat \"$S/data\"\n").toUtf8(), true);
         writeFile(tmp.path() + "/bin/wl-copy",
                   ("#!/bin/sh\nS='" + s + "'\n"
@@ -466,6 +466,10 @@ printf '%s\n' "$2" | sed 's/^shout://' | tr a-z A-Z
         const QMap<QString, QString> found = findProcessors({tmp.path() + "/user", tmp.path() + "/system"});
         QCOMPARE(found.keys(), (QStringList{"command", "other"}));
         QVERIFY(found.value("command").startsWith(tmp.path() + "/user/"));  // the user's own is allowed
+
+        // Without a user-owned one, the system copies are excluded outright.
+        const QMap<QString, QString> systemOnly = findProcessors({tmp.path() + "/nouser", tmp.path() + "/system"});
+        QCOMPARE(systemOnly.keys(), QStringList{"other"});
     }
 
     void expansion_findProcessorsFirstDirWins()
@@ -749,6 +753,29 @@ printf '%s\n' "$2" | sed 's/^shout://' | tr a-z A-Z
         QVERIFY(!desktop::typeText(FakeClipboard::backend(), QStringLiteral("café"), &error));
         QVERIFY(error.contains("ydotool failed"));
         QCOMPARE(cb.read("data"), QByteArray("keep me"));
+    }
+
+    void desktop_pasteRefusedWhenClipboardStateUnknownOrSecret()
+    {
+        {
+            FakeClipboard cb;  // listing fails for a reason other than "nothing copied"
+            cb.set("text/plain", "unsaved work");
+            writeFile(cb.state() + "/list-fails", "");
+            QString error;
+            QVERIFY(!desktop::typeText(FakeClipboard::backend(), QStringLiteral("café"), &error));
+            QVERIFY(error.contains("Could not read your clipboard"));
+            QCOMPARE(cb.read("data"), QByteArray("unsaved work"));
+            QCOMPARE(cb.read("ydotool.log"), QByteArray("<missing>"));  // nothing pasted
+        }
+        {
+            FakeClipboard cb;  // a password manager's secret
+            cb.set("text/plain;charset=utf-8\nx-kde-passwordManagerHint", "hunter2");
+            QString error;
+            QVERIFY(!desktop::typeText(FakeClipboard::backend(), QStringLiteral("café"), &error));
+            QVERIFY(error.contains("password"));
+            QCOMPARE(cb.read("data"), QByteArray("hunter2"));
+            QCOMPARE(cb.read("ydotool.log"), QByteArray("<missing>"));
+        }
     }
 
     void desktop_forcedTyperOnX11()
