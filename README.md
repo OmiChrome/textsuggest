@@ -38,7 +38,8 @@ Optional: `sudo pacman -S libnotify` for error notifications.
 > saved, or if it holds a password marked as secret (`x-kde-passwordManagerHint`, which KeePassXC and some other
 > password managers set it). A password copied without that mark looks like any other text and is restored as such.
 > Something copied in the few milliseconds between saving and pasting, in the same formats, is not noticed and is
-> replaced. If the clipboard cannot be checked after pasting, it is left as is and you are told.
+> replaced, and if another program copies something in the instant between TextSuggest's copy and its Ctrl+V,
+> that is what gets pasted. If the clipboard cannot be checked after pasting, it is left as is and you are told.
 > TextSuggest checks whether `wtype` works and uses it on compositors that support it (Sway, Hyprland).
 
 ### Other distributions

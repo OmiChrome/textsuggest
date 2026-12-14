@@ -1,5 +1,7 @@
 #include "core/data.h"
 
+#include <algorithm>
+
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QDir>
@@ -231,10 +233,17 @@ bool Data::save(QString *error)
     // Replay this session's changes onto what is on disk *now*, so another instance
     // (or the user's editor) that saved in the meantime is not overwritten with our
     // older snapshot. Only files we changed are written.
+    // Each file is read only if changes to it are queued, so a broken ignore.json
+    // cannot hold up a Forget, nor a broken history.json an Ignore.
+    const bool historyQueued = std::any_of(m_pending.cbegin(), m_pending.cend(),
+                                           [](const Change &c) { return c.kind != Change::Ignore; });
+    const bool ignoreQueued = std::any_of(m_pending.cbegin(), m_pending.cend(),
+                                          [](const Change &c) { return c.kind == Change::Ignore; });
     QHash<QString, int> history;
     QSet<QString> ignored;
     QString err;
-    if (!readHistory(m_paths.historyFile, history, err) || !readIgnored(m_paths.ignoreFile, ignored, err)) {
+    if ((historyQueued && !readHistory(m_paths.historyFile, history, err)) ||
+        (ignoreQueued && !readIgnored(m_paths.ignoreFile, ignored, err))) {
         if (error)
             *error = err + QStringLiteral(" (not saved; fix or delete the file)");
         return false;
@@ -265,7 +274,8 @@ bool Data::save(QString *error)
     // History is now as replayed (written, or already so: forgetting an absent word).
     // Drop those changes, so a retry cannot replay them over someone's newer use.
     m_pending.removeIf([](const Change &c) { return c.kind != Change::Ignore; });
-    m_history = history;
+    if (historyQueued)
+        m_history = history;
     if (ignoreChanged) {
         QStringList sorted(ignored.cbegin(), ignored.cend());
         sorted.sort();

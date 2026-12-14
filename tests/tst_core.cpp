@@ -654,6 +654,24 @@ printf '%s\n' "$2" | sed 's/^shout://' | tr a-z A-Z
         QCOMPARE(QDir(p.configDir).entryList({"ignore.json.broken-*"}).size(), 1);
     }
 
+    void data_brokenIgnoreFileDoesNotHoldUpForget()
+    {
+        QTemporaryDir tmp;
+        const Paths p = pathsIn(tmp.path());
+        writeFile(p.historyFile, "{\"alpha\": 3, \"beta\": 1}");
+        Data d(p);
+        d.load();
+        writeFile(p.ignoreFile, "{ broken");  // after the popup loaded
+        d.forget("alpha");
+        QString error;
+        QVERIFY2(d.save(&error), qPrintable(error));
+        QCOMPARE(d.historyCount("beta"), 1);  // in-memory history kept
+        Data check(p);
+        check.load();
+        QCOMPARE(check.historyCount("alpha"), 0);
+        QCOMPARE(check.historyCount("beta"), 1);
+    }
+
     void data_saveWaitsForOtherSaverAndKeepsChanges()
     {
         QTemporaryDir tmp;
