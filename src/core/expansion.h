@@ -36,7 +36,7 @@ struct Expansion {
 Expansion expandText(const QString &value, const ExpandOptions &options);
 
 // Executables in the processor dirs: file name -> path. Earlier dirs win.
-// "command" and "math" are skipped outside the first dir: v4 leftovers, now built in.
+// "command" and "math_expression" are skipped outside the first dir: v4 leftovers, now built in.
 QMap<QString, QString> findProcessors(const QStringList &dirs);
 
 } // namespace ts

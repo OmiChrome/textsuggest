@@ -458,13 +458,14 @@ printf '%s\n' "$2" | sed 's/^shout://' | tr a-z A-Z
     void expansion_v4BuiltinProcessorsAreSkippedInSystemDirs()
     {
         QTemporaryDir tmp;
+        // The exact names v4's install.sh copied into /usr/share/textsuggest/processors.
         writeFile(tmp.path() + "/system/command", "#!/bin/sh\nexit 0\n", true);
-        writeFile(tmp.path() + "/system/math", "#!/bin/sh\nexit 0\n", true);
+        writeFile(tmp.path() + "/system/math_expression", "#!/bin/sh\nexit 0\n", true);
         writeFile(tmp.path() + "/system/other", "#!/bin/sh\nexit 0\n", true);
-        writeFile(tmp.path() + "/user/math", "#!/bin/sh\nexit 0\n", true);
+        writeFile(tmp.path() + "/user/command", "#!/bin/sh\nexit 0\n", true);
         const QMap<QString, QString> found = findProcessors({tmp.path() + "/user", tmp.path() + "/system"});
-        QCOMPARE(found.keys(), (QStringList{"math", "other"}));
-        QVERIFY(found.value("math").startsWith(tmp.path() + "/user/"));  // the user's own is allowed
+        QCOMPARE(found.keys(), (QStringList{"command", "other"}));
+        QVERIFY(found.value("command").startsWith(tmp.path() + "/user/"));  // the user's own is allowed
     }
 
     void expansion_findProcessorsFirstDirWins()
@@ -779,6 +780,21 @@ printf '%s\n' "$2" | sed 's/^shout://' | tr a-z A-Z
         const Command c = parseCommandLine({"--definitely-not-an-option"});
         QCOMPARE(c.mode, Command::Mode::Error);
         QVERIFY(!c.text.isEmpty());
+    }
+
+    void cli_argsForDaemonCarryEnvTyper()
+    {
+        // Inserted before "--", so the daemon parses it as an option, not as a word.
+        const QStringList forwarded = argsForDaemon({"--", "hello"}, "", "ydotool");
+        QCOMPARE(forwarded, (QStringList{"--typer=ydotool", "--", "hello"}));
+        const Command c = parseCommandLine(forwarded);
+        QCOMPARE(c.options.typer, QStringLiteral("ydotool"));
+        QCOMPARE(c.options.word, QStringLiteral("hello"));
+
+        QCOMPARE(argsForDaemon({"--word", "x"}, "", " YDOTOOL "), (QStringList{"--word", "x", "--typer=ydotool"}));
+        QCOMPARE(argsForDaemon({"--typer", "wtype"}, "wtype", "ydotool"), (QStringList{"--typer", "wtype"}));  // explicit wins
+        QCOMPARE(argsForDaemon({"x"}, "", "bogus"), QStringList{"x"});  // invalid: not passed on
+        QCOMPARE(argsForDaemon({"x"}, "", ""), QStringList{"x"});
     }
 
     void cli_desktopExecQuoting()

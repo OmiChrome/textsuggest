@@ -110,7 +110,7 @@ The line under the list previews what will be typed.
 Any executable in `~/.config/textsuggest/processors/` (or `/usr/share/textsuggest/processors/`) that answers
 `matches TEXT` (exit 0 = yes) and `process TEXT` (print the result) — the same protocol as v4.
 The built-in `=` and `$` handlers run first; user processors override system ones with the same name.
-Matching processors run in name order, each getting the previous one's output. The `command` and `math`
+Matching processors run in name order, each getting the previous one's output. The `command` and `math_expression`
 processors that version 4 installed in `/usr/share/textsuggest/processors/` are ignored: they are built in now.
 
 ### Languages

@@ -81,12 +81,7 @@ int main(int argc, char **argv)
     if (cmd.mode == ts::Command::Mode::Show && !cmd.options.printOnly) {
         // The daemon reads its own environment, not ours: pass $TEXTSUGGEST_TYPER along
         // explicitly (an explicit --typer already wins and travels in args).
-        QStringList forwarded = args;
-        const QString envTyper = qEnvironmentVariable("TEXTSUGGEST_TYPER");
-        ts::desktop::Typer parsed;
-        if (cmd.options.typer.isEmpty() && !envTyper.isEmpty() && ts::desktop::parseTyper(envTyper, &parsed))
-            forwarded << QStringLiteral("--typer") << envTyper.trimmed().toLower();
-        if (ts::Daemon::forward(forwarded))
+        if (ts::Daemon::forward(ts::argsForDaemon(args, cmd.options.typer, qEnvironmentVariable("TEXTSUGGEST_TYPER"))))
             return 0;
     }
 

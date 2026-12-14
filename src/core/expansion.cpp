@@ -129,11 +129,13 @@ QMap<QString, QString> findProcessors(const QStringList &dirs)
     for (int i = 0; i < dirs.size(); ++i) {
         const QFileInfoList entries = QDir(dirs.at(i)).entryInfoList(QDir::Files | QDir::Executable);
         for (const QFileInfo &fi : entries) {
-            // Version 4 installed its "command" and "math" processors in the system
-            // directory, and upgrading does not delete them. They are built in now;
-            // running the old ones after the built-ins would run command output as
-            // shell code. Only the user's own directory (the first) may define them.
-            if (i > 0 && (fi.fileName() == QLatin1String("command") || fi.fileName() == QLatin1String("math")))
+            // Version 4's installer copied "command" and "math_expression" into the
+            // system directory, and upgrading does not delete them. Both are built in
+            // now; running the old ones after the built-ins would run command output as
+            // shell code (command) or Python (math_expression). Only the user's own
+            // directory (the first) may define processors with these names.
+            if (i > 0 && (fi.fileName() == QLatin1String("command") ||
+                          fi.fileName() == QLatin1String("math_expression")))
                 continue;
             if (!found.contains(fi.fileName()))  // first dir wins
                 found.insert(fi.fileName(), fi.absoluteFilePath());

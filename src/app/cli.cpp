@@ -105,6 +105,17 @@ Command parseCommandLine(const QStringList &args)
     return cmd;
 }
 
+QStringList argsForDaemon(const QStringList &args, const QString &explicitTyper, const QString &envTyper)
+{
+    desktop::Typer parsed;
+    if (!explicitTyper.isEmpty() || envTyper.trimmed().isEmpty() || !desktop::parseTyper(envTyper, &parsed))
+        return args;
+    QStringList out = args;
+    const qsizetype dashes = out.indexOf(QStringLiteral("--"));
+    out.insert(dashes < 0 ? out.size() : dashes, QStringLiteral("--typer=") + envTyper.trimmed().toLower());
+    return out;
+}
+
 QString desktopExecQuote(const QString &argument)
 {
     // Desktop Entry spec, "The Exec key": inside double quotes the characters
