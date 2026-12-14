@@ -32,7 +32,8 @@ Optional: `sudo pacman -S libnotify` for error notifications.
 
 > **Why ydotool?** KWin does not implement the Wayland virtual-keyboard protocol, so `wtype` cannot type
 > on KDE Plasma. `ydotool` sends key events through the kernel (`/dev/uinput`) and works on any desktop.
-> It types ASCII directly; other text (é, ü, emoji, CJK) is pasted via the clipboard, which is then restored.
+> It types ASCII directly; other text (é, ü, emoji, CJK) is pasted via the clipboard, which is then restored
+> (one format: the plain text, or an image if that is all there was; unless you copied something newer meanwhile).
 > TextSuggest checks whether `wtype` works and uses it on compositors that support it (Sway, Hyprland).
 
 ### Other distributions
@@ -48,11 +49,17 @@ sudo cmake --install build
 
 ## Set up on KDE Plasma
 
-1. **Enable the typing service** (once, as your user):
+1. **Let your user send key events, then enable the typing service** (once).
+   Arch's ydotool package gives `/dev/uinput` to the `input` group, so join it:
+   ```bash
+   sudo usermod -aG input "$USER"
+   ```
+   Log out and back in (the new group only applies to a new session), then:
    ```bash
    systemctl --user enable --now ydotool
    ```
-   If typing later reports a permission error on `/dev/uinput`, reboot once so ydotool's udev rule applies.
+   Note that members of `input` can read and send all keyboard and mouse events; that is what
+   typing into other apps on Wayland requires.
 2. **Start the TextSuggest daemon at login** (makes the popup appear instantly):
    ```bash
    textsuggest --install-autostart
@@ -103,6 +110,8 @@ The line under the list previews what will be typed.
 Any executable in `~/.config/textsuggest/processors/` (or `/usr/share/textsuggest/processors/`) that answers
 `matches TEXT` (exit 0 = yes) and `process TEXT` (print the result) — the same protocol as v4.
 The built-in `=` and `$` handlers run first; user processors override system ones with the same name.
+Matching processors run in name order, each getting the previous one's output. The `command` and `math`
+processors that version 4 installed in `/usr/share/textsuggest/processors/` are ignored: they are built in now.
 
 ### Languages
 
@@ -136,7 +145,8 @@ textsuggest [options] [word]
 
 ## Troubleshooting
 
-- **Nothing gets typed:** run `systemctl --user status ydotool`; it must be active. Try `ydotool type hello` in a text field.
+- **Nothing gets typed:** run `systemctl --user status ydotool`; it must be active. A `/dev/uinput`
+  permission error means your user is not in the `input` group yet (see setup step 1; log out and in after adding it). Try `ydotool type hello` in a text field.
   The error TextSuggest shows (as a notification, or on stderr) names the tool that failed.
 - **Wrong characters on a non-US keyboard layout:** ydotool's `type` maps ASCII onto US key positions, so on
   layouts such as AZERTY or Dvorak some letters can come out wrong. Non-ASCII text is already pasted instead.

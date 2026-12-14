@@ -55,6 +55,8 @@ QList<Suggestion> suggest(const Data &data, Lexicon &lexicon, const SuggestReque
             return a.uses > b.uses;
         if (a.score != b.score)
             return a.score > b.score;
+        if (a.custom != b.custom)
+            return a.custom;
         return a.word < b.word;
     });
 

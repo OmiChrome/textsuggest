@@ -143,7 +143,11 @@ void Daemon::handleLine(const QByteArray &line)
             m_launcher->show(cmd.options);
         break;
     case Command::Mode::Quit:
-        QCoreApplication::quit();
+        // Accepted text still waiting to be typed would be lost: finish it first.
+        if (m_launcher->busy())
+            connect(m_launcher, &Launcher::done, qApp, &QCoreApplication::quit, Qt::SingleShotConnection);
+        else
+            QCoreApplication::quit();
         break;
     default:
         break;

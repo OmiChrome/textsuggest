@@ -33,8 +33,11 @@ private:
     void handleLine(const QByteArray &line);
 
     Launcher *m_launcher;
-    QLocalServer m_server;
+    // Declared before m_server so it is destroyed after it: the lock must be held until
+    // the server has closed and removed its socket, or a new daemon could take the
+    // name in between and then lose its fresh socket to our cleanup.
     std::unique_ptr<QLockFile> m_lock;
+    QLocalServer m_server;
 };
 
 } // namespace ts

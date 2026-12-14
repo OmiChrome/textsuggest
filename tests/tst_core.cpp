@@ -13,6 +13,7 @@
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
+#include <QLockFile>
 #include <QTemporaryDir>
 
 using namespace ts;
@@ -41,6 +42,51 @@ Paths pathsIn(const QString &root)
     p.dictionaryDirs = {root + "/dict"};
     return p;
 }
+
+// A fake clipboard (wl-copy / wl-paste keeping state in files) and a fake ydotool.
+struct FakeClipboard {
+    QTemporaryDir tmp;
+    QByteArray oldPath = qgetenv("PATH");
+    QString state() const { return tmp.path() + "/state"; }
+    FakeClipboard()
+    {
+        QDir().mkpath(state());
+        const QString s = state();
+        writeFile(tmp.path() + "/bin/wl-paste",
+                  ("#!/bin/sh\nS='" + s + "'\n"
+                   "if [ \"$1\" = --list-types ]; then [ -f \"$S/type\" ] || { echo 'Nothing is copied' >&2; exit 1; }; cat \"$S/type\"; echo; exit 0; fi\n"
+                   "[ -f \"$S/data\" ] || exit 1\ncat \"$S/data\"\n").toUtf8(), true);
+        writeFile(tmp.path() + "/bin/wl-copy",
+                  ("#!/bin/sh\nS='" + s + "'\n"
+                   "if [ \"$1\" = --clear ]; then rm -f \"$S/type\" \"$S/data\"; exit 0; fi\n"
+                   "if [ \"$1\" = --type ]; then printf '%s' \"$2\" > \"$S/type\"; cat > \"$S/data\"; exit 0; fi\n"
+                   "printf 'text/plain;charset=utf-8' > \"$S/type\"; printf '%s' \"$2\" > \"$S/data\"\n").toUtf8(), true);
+        writeFile(tmp.path() + "/bin/ydotool",
+                  ("#!/bin/sh\nS='" + s + "'\necho \"$*\" >> \"$S/ydotool.log\"\n"
+                   "[ -f \"$S/ydotool-fails\" ] && exit 1\nexit 0\n").toUtf8(), true);
+        qputenv("PATH", (tmp.path() + "/bin:" + oldPath).toUtf8());
+    }
+    ~FakeClipboard() { qputenv("PATH", oldPath); }
+    void set(const QByteArray &type, const QByteArray &data)
+    {
+        writeFile(state() + "/type", type);
+        writeFile(state() + "/data", data);
+    }
+    QByteArray read(const QString &name) const
+    {
+        QFile f(state() + "/" + name);
+        return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray("<missing>");
+    }
+    static desktop::Backend backend()
+    {
+        desktop::Backend b;
+        b.session = desktop::Session::Wayland;
+        b.typer = desktop::Typer::Ydotool;
+        b.canPaste = true;
+        b.canReadSelection = true;
+        return b;
+    }
+};
 
 } // namespace
 
@@ -279,6 +325,23 @@ private slots:
             byUse << s.word;
         QCOMPARE(byUse, (QStringList{"gamma", "alpha", "sig"}));
 
+        // Equal final scores: the custom word wins the tie (not the alphabet).
+        const Paths tp = pathsIn(tmp.path() + "/tie");
+        writeFile(tp.dictionaryDirs.first() + "/English.txt", "aa\n");
+        writeFile(tp.customWordsFile, R"({"abcd": "x"})");
+        Data tie(tp);
+        tie.load();
+        for (int i = 0; i < 8; ++i)
+            tie.recordUse("aa");
+        Lexicon tieLex(tp.dictionaryDirs);
+        SuggestRequest tq;
+        tq.query = "a";
+        tq.languages = {"English"};
+        const QList<Suggestion> tied = suggest(tie, tieLex, tq);
+        QCOMPARE(tied.size(), 2);
+        QCOMPARE(tied.at(0).score, tied.at(1).score);
+        QCOMPARE(tied.at(0).word, QStringLiteral("abcd"));
+
         req.customOnly = true;
         req.query = "a";
         for (const Suggestion &s : suggest(d, lex, req))
@@ -392,6 +455,18 @@ printf '%s\n' "$2" | sed 's/^shout://' | tr a-z A-Z
         QCOMPARE(e.text, QStringLiteral("[HI]"));
     }
 
+    void expansion_v4BuiltinProcessorsAreSkippedInSystemDirs()
+    {
+        QTemporaryDir tmp;
+        writeFile(tmp.path() + "/system/command", "#!/bin/sh\nexit 0\n", true);
+        writeFile(tmp.path() + "/system/math", "#!/bin/sh\nexit 0\n", true);
+        writeFile(tmp.path() + "/system/other", "#!/bin/sh\nexit 0\n", true);
+        writeFile(tmp.path() + "/user/math", "#!/bin/sh\nexit 0\n", true);
+        const QMap<QString, QString> found = findProcessors({tmp.path() + "/user", tmp.path() + "/system"});
+        QCOMPARE(found.keys(), (QStringList{"math", "other"}));
+        QVERIFY(found.value("math").startsWith(tmp.path() + "/user/"));  // the user's own is allowed
+    }
+
     void expansion_findProcessorsFirstDirWins()
     {
         QTemporaryDir tmp;
@@ -452,6 +527,28 @@ printf '%s\n' "$2" | sed 's/^shout://' | tr a-z A-Z
         QCOMPARE(check.historyCount("alpha"), 2);  // both uses counted
         QCOMPARE(check.historyCount("beta"), 1);
         QVERIFY(check.isIgnored("noise"));          // not lost by the second save
+    }
+
+    void data_saveWaitsForOtherSaverAndKeepsChanges()
+    {
+        QTemporaryDir tmp;
+        const Paths p = pathsIn(tmp.path());
+        QDir().mkpath(p.configDir);
+        Data d(p);
+        d.load();
+        d.recordUse("alpha");
+
+        QLockFile other(p.configDir + "/.save.lock");  // another TextSuggest mid-save
+        QVERIFY(other.tryLock(0));
+        QString error;
+        QVERIFY(!d.save(&error));
+        QVERIFY(!error.isEmpty());
+        other.unlock();
+
+        QVERIFY(d.save());  // the change was kept and is written now
+        Data check(p);
+        check.load();
+        QCOMPARE(check.historyCount("alpha"), 1);
     }
 
     // ---- desktop backend --------------------------------------------------
@@ -587,6 +684,64 @@ printf '%s\n' "$2" | sed 's/^shout://' | tr a-z A-Z
         QVERIFY(f.open(QIODevice::ReadOnly));
         const QString recorded = QString::fromUtf8(f.readAll());
         QCOMPARE(recorded, QStringLiteral("--\nhi there\n----\n-k\nReturn\n----\n--\nnext\n----\n"));
+    }
+
+    void desktop_pasteRestoresImageClipboard()
+    {
+        FakeClipboard cb;
+        const QByteArray png("\x89PNG\r\n\x1a\n\0\x01binary", 16);
+        cb.set("image/png", png);
+        QString error;
+        QVERIFY2(desktop::typeText(FakeClipboard::backend(), QStringLiteral("café"), &error), qPrintable(error));
+        QVERIFY(cb.read("ydotool.log").contains("key 29:1 47:1 47:0 29:0"));
+        QCOMPARE(cb.read("type"), QByteArray("image/png"));
+        QCOMPARE(cb.read("data"), png);  // byte for byte, NULs included
+    }
+
+    void desktop_pastePrefersTextAndClearsEmptyClipboard()
+    {
+        {
+            FakeClipboard cb;
+            cb.set("text/html\ntext/plain;charset=utf-8", "old text");
+            QVERIFY(desktop::typeText(FakeClipboard::backend(), QStringLiteral("naïve"), nullptr));
+            QCOMPARE(cb.read("type"), QByteArray("text/plain;charset=utf-8"));
+            QCOMPARE(cb.read("data"), QByteArray("old text"));
+        }
+        {
+            FakeClipboard cb;  // nothing copied before: nothing left behind after
+            QVERIFY(desktop::typeText(FakeClipboard::backend(), QStringLiteral("über"), nullptr));
+            QCOMPARE(cb.read("data"), QByteArray("<missing>"));
+        }
+    }
+
+    void desktop_pasteFailureStillRestoresClipboard()
+    {
+        FakeClipboard cb;
+        cb.set("text/plain", "keep me");
+        writeFile(cb.state() + "/ydotool-fails", "");
+        QString error;
+        QVERIFY(!desktop::typeText(FakeClipboard::backend(), QStringLiteral("café"), &error));
+        QVERIFY(error.contains("ydotool failed"));
+        QCOMPARE(cb.read("data"), QByteArray("keep me"));
+    }
+
+    void desktop_forcedTyperOnX11()
+    {
+        FakeClipboard cb;  // provides a fake ydotool on PATH
+        const QByteArray wl = qgetenv("WAYLAND_DISPLAY"), dpy = qgetenv("DISPLAY");
+        qunsetenv("WAYLAND_DISPLAY");
+        qputenv("DISPLAY", ":99");
+        const desktop::Backend y = desktop::Backend::detect("ydotool");
+        const desktop::Backend w = desktop::Backend::detect("wtype");
+        if (wl.isNull()) qunsetenv("WAYLAND_DISPLAY"); else qputenv("WAYLAND_DISPLAY", wl);
+        if (dpy.isNull()) qunsetenv("DISPLAY"); else qputenv("DISPLAY", dpy);
+
+        QCOMPARE(y.typer, desktop::Typer::Ydotool);  // honoured, not silently replaced by xdotool
+        QCOMPARE(w.typer, desktop::Typer::None);     // refused, with a reason
+        QVERIFY(w.note.contains("Wayland"));
+        QString error;
+        QVERIFY(!desktop::typeText(w, "x", &error));
+        QCOMPARE(error, w.note);
     }
 
     // ---- command line -----------------------------------------------------

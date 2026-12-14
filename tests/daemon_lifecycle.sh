@@ -52,9 +52,11 @@ grep -q "already running" <<<"$out" || fail "duplicate daemon did not report 'al
 
 timeout 5 "$bin" --word test >/dev/null 2>&1 || fail "client could not forward to daemon"
 
-# --quit waits for the daemon to exit, so no sleep is needed before checking.
 timeout 5 "$bin" --quit || fail "--quit reported failure"
-kill -0 "${pids[0]}" 2>/dev/null && fail "daemon still running after --quit"
+# --quit returns once the socket is gone; the process may still be tearing down.
+for _ in $(seq 30); do kill -0 "${pids[0]}" 2>/dev/null || break; sleep 0.1; done
+kill -0 "${pids[0]}" 2>/dev/null && fail "daemon still running 3 s after --quit"
+wait "${pids[0]}" 2>/dev/null
 
 # Crash: SIGKILL leaves the socket file behind. A new daemon must replace it.
 start_daemon || fail "second daemon did not start"
@@ -65,5 +67,17 @@ sleep 0.3
 timeout 5 "$bin" --quit >/dev/null 2>&1 && fail "--quit claimed success with no daemon"
 start_daemon || fail "daemon did not recover from a stale socket and lock"
 timeout 5 "$bin" --quit || fail "--quit after recovery failed"
+
+# Stopping TextSuggest during a "$" command must stop the command too. (SIGTERM here:
+# a non-interactive shell starts background jobs with SIGINT ignored. Ctrl-C in a
+# terminal takes the same path.)
+marker="$work/late-marker"
+"$bin" --stdout --word "\$ sleep 1; touch '$marker'" >/dev/null 2>&1 &
+cpid=$!
+sleep 0.4
+kill -TERM "$cpid"
+wait "$cpid" 2>/dev/null
+sleep 1.2
+[ -e "$marker" ] && fail "the command kept running after TextSuggest was stopped"
 
 echo "PASS: daemon lifecycle"

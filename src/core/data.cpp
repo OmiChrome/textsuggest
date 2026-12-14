@@ -1,11 +1,13 @@
 #include "core/data.h"
 
+#include <QCoreApplication>
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QLockFile>
 #include <QSaveFile>
 
 #ifndef TEXTSUGGEST_DATA_DIR
@@ -78,7 +80,12 @@ Paths Paths::standard()
     const QString override = qEnvironmentVariable("TEXTSUGGEST_DATA_DIR");
     if (!override.isEmpty())
         dataDirs << override;
-    dataDirs << QStringLiteral(TEXTSUGGEST_DATA_DIR);
+    // Relative to the binary first, so `cmake --install --prefix /opt/x` works without
+    // rebuilding; with the default prefix this is the same as the compiled-in path.
+    if (QCoreApplication::instance())
+        dataDirs << QDir::cleanPath(QCoreApplication::applicationDirPath() +
+                                    QStringLiteral("/../share/textsuggest"));
+    dataDirs << QDir::cleanPath(QStringLiteral(TEXTSUGGEST_DATA_DIR));
     dataDirs.removeDuplicates();
 
     p.processorDirs << p.configDir + QStringLiteral("/processors");
@@ -176,6 +183,15 @@ bool Data::save(QString *error)
     if (m_pending.isEmpty())
         return true;
     QDir().mkpath(m_paths.configDir);
+
+    // One lock for the whole read-replay-write, shared by every TextSuggest of this user
+    // (daemons on other displays too), so two saves cannot both read the old count.
+    QLockFile lock(m_paths.configDir + QStringLiteral("/.save.lock"));
+    if (!lock.tryLock(3000)) {
+        if (error)
+            *error = QStringLiteral("another TextSuggest is saving; will retry next time");
+        return false;  // pending changes are kept for the next save
+    }
 
     // Replay this session's changes onto what is on disk *now*, so another instance
     // (or the user's editor) that saved in the meantime is not overwritten with our

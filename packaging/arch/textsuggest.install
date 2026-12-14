@@ -1,10 +1,10 @@
 post_install() {
     cat <<'MSG'
 ==> TextSuggest types through ydotool on KDE Plasma (KWin lacks the protocol wtype needs).
-==> Enable its daemon once, as your user (not root):
+==> ydotool needs /dev/uinput, which belongs to the "input" group. Once:
+==>     sudo usermod -aG input "$USER"
+==> then log out and back in, and enable its daemon as your user (not root):
 ==>     systemctl --user enable --now ydotool
-==> If typing reports a permission error on /dev/uinput, reboot once so the
-==> ydotool udev rule applies.
 ==> Then: textsuggest --install-autostart && textsuggest --daemon &
 MSG
 }

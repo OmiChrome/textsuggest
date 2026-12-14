@@ -1,6 +1,7 @@
 #include "app/cli.h"
 #include "app/daemon.h"
 #include "app/launcher.h"
+#include "platform/desktop.h"
 
 #include <QApplication>
 #include <QCoreApplication>
@@ -77,8 +78,17 @@ int main(int argc, char **argv)
 
     // A running daemon answers instantly; typed-out results need the same process as the selection read,
     // so a printing run always stays local.
-    if (cmd.mode == ts::Command::Mode::Show && !cmd.options.printOnly && ts::Daemon::forward(args))
-        return 0;
+    if (cmd.mode == ts::Command::Mode::Show && !cmd.options.printOnly) {
+        // The daemon reads its own environment, not ours: pass $TEXTSUGGEST_TYPER along
+        // explicitly (an explicit --typer already wins and travels in args).
+        QStringList forwarded = args;
+        const QString envTyper = qEnvironmentVariable("TEXTSUGGEST_TYPER");
+        ts::desktop::Typer parsed;
+        if (cmd.options.typer.isEmpty() && !envTyper.isEmpty() && ts::desktop::parseTyper(envTyper, &parsed))
+            forwarded << QStringLiteral("--typer") << envTyper.trimmed().toLower();
+        if (ts::Daemon::forward(forwarded))
+            return 0;
+    }
 
     ts::Launcher launcher;
 

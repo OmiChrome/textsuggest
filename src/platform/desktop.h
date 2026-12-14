@@ -17,6 +17,7 @@ struct Backend {
     Typer typer = Typer::None;
     bool canReadSelection = false;
     bool canPaste = false;  // wl-copy + wl-paste, used for non-ASCII text with ydotool
+    QString note;           // why no typer was chosen, when a forced one cannot be used
 
     // Picks the first tool that works here. `preferredTyper` (or $TEXTSUGGEST_TYPER) may
     // force "wtype", "ydotool" or "xdotool"; empty or "auto" detects. On Wayland, wtype is
@@ -30,6 +31,7 @@ struct Invocation {
 };
 
 // Pure builders, so the exact commands can be tested without a display.
+QString typerName(Typer t);
 QList<Invocation> typeInvocations(const Backend &backend, const QString &text);
 // How long one typing step may run before it is treated as hung.
 int stepTimeoutMs(const Invocation &step);

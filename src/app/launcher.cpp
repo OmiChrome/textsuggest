@@ -165,6 +165,8 @@ void Launcher::updatePreview()
     else if (ex.text != text)
         m_popup.setPreview(QStringLiteral("→ ") + ex.text +
                            (ex.processorsMayChange ? QStringLiteral("  (before your processors)") : QString()));
+    else if (ex.processorsMayChange)
+        m_popup.setPreview(QStringLiteral("Your processors run on this when you press Enter."));
     else
         m_popup.setPreview(QString());
 }

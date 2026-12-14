@@ -44,6 +44,17 @@ static bool wtypeWorks()
     return cached == 1;
 }
 
+QString typerName(Typer t)
+{
+    switch (t) {
+    case Typer::Wtype: return QStringLiteral("wtype");
+    case Typer::Ydotool: return QStringLiteral("ydotool");
+    case Typer::Xdotool: return QStringLiteral("xdotool");
+    case Typer::None: break;
+    }
+    return QStringLiteral("none");
+}
+
 bool parseTyper(const QString &name, Typer *out)
 {
     const QString n = name.trimmed().toLower();
@@ -76,9 +87,17 @@ Backend Backend::detect(const QString &preferredTyper)
     } else if (!qEnvironmentVariable("DISPLAY").isEmpty()) {
         b.session = Session::X11;
         b.canReadSelection = hasProgram("xclip");
-        if (hasProgram("xdotool"))
+        if (forced == Typer::Wtype) {
+            b.note = QStringLiteral("wtype only works on Wayland; this is an X11 session.");
+        } else if (forced == Typer::Ydotool) {
+            if (hasProgram("ydotool"))
+                b.typer = Typer::Ydotool;  // uinput works under X11 too
+        } else if (hasProgram("xdotool")) {
             b.typer = Typer::Xdotool;
+        }
     }
+    if (b.typer == Typer::None && forced != Typer::None && b.note.isEmpty())
+        b.note = QStringLiteral("The requested typing tool (%1) is not installed.").arg(typerName(forced));
     return b;
 }
 
@@ -208,6 +227,61 @@ Invocation readSelectionInvocation(const Backend &backend)
     return {};
 }
 
+namespace {
+
+// What was on the clipboard before we pasted, to put it back afterwards.
+// wl-copy can offer only one format, so one is kept: plain text when there is any
+// (what every app can paste), otherwise the first format offered (an image, say).
+struct SavedClipboard {
+    bool readable = false;  // false: unknown state, so we must not replace it
+    bool empty = false;
+    QString type;
+    QByteArray data;
+};
+
+SavedClipboard saveClipboard()
+{
+    SavedClipboard saved;
+    const ProcessResult types = runProcess(QStringLiteral("wl-paste"), {QStringLiteral("--list-types")}, 1000);
+    if (!types.started || types.timedOut)
+        return saved;
+    const QStringList offered = types.output.split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+    if (types.exitCode != 0 || offered.isEmpty()) {  // wl-paste fails when nothing is copied
+        saved.readable = true;
+        saved.empty = true;
+        return saved;
+    }
+    for (const char *t : {"text/plain;charset=utf-8", "text/plain", "UTF8_STRING", "STRING", "TEXT"}) {
+        if (offered.contains(QLatin1String(t))) {
+            saved.type = QLatin1String(t);
+            break;
+        }
+    }
+    if (saved.type.isEmpty())
+        saved.type = offered.first();
+    const ProcessResult data = runProcess(QStringLiteral("wl-paste"),
+                                          {QStringLiteral("--no-newline"), QStringLiteral("--type"), saved.type}, 2000);
+    if (!data.ok())
+        return saved;
+    saved.readable = true;
+    saved.data = data.rawOutput;
+    return saved;
+}
+
+// Puts the saved clipboard back, unless something newer than our paste was copied.
+bool restoreClipboard(const SavedClipboard &saved, const QString &pasted)
+{
+    const ProcessResult now = runProcess(QStringLiteral("wl-paste"), {QStringLiteral("--no-newline"), QStringLiteral("--type"),
+                                                                      QStringLiteral("text/plain")}, 1000);
+    if (now.ok() && now.output != pasted)
+        return true;  // the user (or an app) copied something since: keep that
+    if (saved.empty)
+        return runProcess(QStringLiteral("wl-copy"), {QStringLiteral("--clear")}, 1000).ok();
+    return runProcess(QStringLiteral("wl-copy"), {QStringLiteral("--type"), saved.type}, 2000, {}, &saved.data).ok();
+}
+
+} // namespace
+
 bool typeText(const Backend &backend, const QString &text, QString *error)
 {
     auto fail = [error](const QString &why) {
@@ -216,37 +290,47 @@ bool typeText(const Backend &backend, const QString &text, QString *error)
         return false;
     };
     if (backend.typer == Typer::None)
-        return fail(QStringLiteral("No typing tool found. On KDE Plasma install ydotool and start ydotoold; "
-                                   "on other Wayland desktops wtype; on X11 xdotool."));
+        return fail(!backend.note.isEmpty()
+                        ? backend.note
+                        : QStringLiteral("No typing tool found. On KDE Plasma install ydotool and start ydotoold; "
+                                         "on other Wayland desktops wtype; on X11 xdotool."));
 
     const QList<Invocation> steps = typeInvocations(backend, text);
     if (steps.isEmpty())
         return fail(QStringLiteral("This text has non-ASCII characters and needs wl-clipboard to be pasted."));
 
     const bool paste = needsPaste(backend, text);
-    ProcessResult saved;
-    if (paste)
-        saved = runProcess(QStringLiteral("wl-paste"), {QStringLiteral("--no-newline"), QStringLiteral("--type"),
-                                                        QStringLiteral("text/plain")}, 1000);
+    SavedClipboard saved;
+    if (paste) {
+        saved = saveClipboard();
+        if (!saved.readable)
+            return fail(QStringLiteral("Could not read your clipboard, so the text was not pasted "
+                                       "(it has non-ASCII characters, which ydotool cannot type)."));
+    }
 
+    QString why;
     for (const Invocation &step : steps) {
         const ProcessResult r = runProcess(step.program, step.args, stepTimeoutMs(step));
         if (!r.ok()) {
-            QString why = QStringLiteral("%1 failed").arg(step.program);
+            why = QStringLiteral("%1 failed").arg(step.program);
             if (!r.error.isEmpty())
                 why += QStringLiteral(": ") + r.error;
             if (step.program == QLatin1String("ydotool"))
                 why += QStringLiteral(" (is ydotoold running? systemctl --user enable --now ydotool)");
-            return fail(why);
+            break;
         }
     }
 
-    if (paste && saved.ok()) {
-        // Give the app time to read the clipboard before putting the old text back.
-        QThread::msleep(400);
-        runProcess(QStringLiteral("wl-copy"), {QStringLiteral("--"), saved.output}, 1000);
+    if (paste) {
+        // Give the app time to read the clipboard before putting the old content back.
+        if (why.isEmpty())
+            QThread::msleep(400);
+        if (!restoreClipboard(saved, text)) {
+            const QString lost = QStringLiteral("Your previous clipboard content could not be restored.");
+            return fail(why.isEmpty() ? QStringLiteral("The text was pasted. ") + lost : why + QStringLiteral(". ") + lost);
+        }
     }
-    return true;
+    return why.isEmpty() ? true : fail(why);
 }
 
 bool run(const Invocation &invocation, int timeoutMs)

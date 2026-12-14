@@ -9,6 +9,7 @@ cd textsuggest/packaging/arch && makepkg -si
 ### Or use the prebuilt x86_64 tarball
 ```bash
 sudo pacman -S --needed qt6-base qt6-wayland wl-clipboard ydotool
+sudo usermod -aG input "$USER"   # /dev/uinput access for ydotool; log out and back in after this
 systemctl --user enable --now ydotool
 sudo tar -C / -xzf textsuggest-5.0.0-x86_64.tar.gz
 ```

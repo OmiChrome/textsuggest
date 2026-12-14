@@ -21,6 +21,13 @@ private slots:
         m_config.reset(new QTemporaryDir);
         qputenv("XDG_CONFIG_HOME", m_config->path().toUtf8());
         qputenv("TEXTSUGGEST_DATA_DIR", QStringLiteral(TEXTSUGGEST_TEST_DATA_DIR).toUtf8());
+        // Some tests accept a suggestion, which types it. Run in a developer's desktop
+        // session, that would type into whatever window has focus: hide the session so
+        // no typing tool is chosen (typing then fails harmlessly).
+        qunsetenv("WAYLAND_DISPLAY");
+        qunsetenv("DISPLAY");
+        qunsetenv("TEXTSUGGEST_TYPER");
+        QCOMPARE(desktop::Backend::detect().typer, desktop::Typer::None);
     }
 
     void popup_enterAcceptsHighlightedRow()
