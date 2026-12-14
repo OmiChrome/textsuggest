@@ -90,12 +90,11 @@ XDG_RUNTIME_DIR="$shared" "$bin" --daemon >/dev/null 2>"$slog" &
 spid=$!
 for _ in $(seq 50); do grep -q "listening on" "$slog" && break; kill -0 $spid 2>/dev/null || break; sleep 0.1; done
 used="$(sed -n 's/.*listening on //p' "$slog")"
-if [ -n "$used" ]; then
-    dir="$(dirname "$used")"
-    [ "$dir" != "$shared" ] || fail "socket was created in the shared runtime dir"
-    [ "$(stat -c '%u %a' "$dir")" = "$(id -u) 700" ] || fail "socket dir $dir is not private to us"
-    XDG_RUNTIME_DIR="$shared" timeout 5 "$bin" --quit >/dev/null 2>&1
-fi
+[ -n "$used" ] || fail "daemon did not start with a shared runtime dir: $(cat "$slog")"
+dir="$(dirname "$used")"
+[ "$dir" != "$shared" ] || fail "socket was created in the shared runtime dir"
+[ "$(stat -c '%u %a' "$dir")" = "$(id -u) 700" ] || fail "socket dir $dir is not private to us"
+XDG_RUNTIME_DIR="$shared" timeout 5 "$bin" --quit >/dev/null 2>&1
 kill $spid 2>/dev/null; wait $spid 2>/dev/null
 [ -z "$(ls -A "$shared")" ] || fail "something was created in the shared runtime dir: $(ls -A "$shared")"
 
