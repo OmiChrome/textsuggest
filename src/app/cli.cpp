@@ -45,6 +45,8 @@ Command parseCommandLine(const QStringList &args)
         {QStringLiteral("daemon"),
          QStringLiteral("Stay running in the background so later calls appear instantly.")},
         {QStringLiteral("quit"), QStringLiteral("Stop the background daemon.")},
+        {QStringLiteral("setup"),
+         QStringLiteral("Check and finish the setup: typing tool, its service, autostart and the daemon.")},
         {QStringLiteral("install-autostart"),
          QStringLiteral("Start the daemon at login (writes $XDG_CONFIG_HOME/autostart/textsuggest.desktop).")},
     });
@@ -69,6 +71,10 @@ Command parseCommandLine(const QStringList &args)
         return cmd;
     }
 
+    if (parser.isSet(QStringLiteral("setup"))) {
+        cmd.mode = Command::Mode::Setup;
+        return cmd;
+    }
     if (parser.isSet(QStringLiteral("install-autostart"))) {
         cmd.mode = Command::Mode::InstallAutostart;
         return cmd;

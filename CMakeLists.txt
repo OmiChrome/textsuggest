@@ -45,6 +45,7 @@ add_executable(textsuggest
     src/app/cli.cpp
     src/app/daemon.cpp
     src/app/launcher.cpp
+    src/app/setup.cpp
     src/ui/popup.cpp
 )
 target_link_libraries(textsuggest PRIVATE tscore Qt6::Widgets Qt6::Network)
@@ -55,6 +56,9 @@ target_compile_options(textsuggest PRIVATE -Wall -Wextra -Wpedantic)
 install(TARGETS textsuggest RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(DIRECTORY data/dictionaries DESTINATION ${CMAKE_INSTALL_DATADIR}/textsuggest)
 install(FILES packaging/textsuggest.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
+# Access to /dev/uinput for the active session (ydotool), and the module loaded at boot.
+install(FILES packaging/70-textsuggest-uinput.rules DESTINATION ${CMAKE_INSTALL_PREFIX}/lib/udev/rules.d)
+install(FILES packaging/textsuggest-uinput.conf DESTINATION ${CMAKE_INSTALL_PREFIX}/lib/modules-load.d)
 install(FILES LICENSE DESTINATION ${CMAKE_INSTALL_DOCDIR})
 
 if(TEXTSUGGEST_BUILD_TESTS)
@@ -67,8 +71,10 @@ if(TEXTSUGGEST_BUILD_TESTS)
         TEXTSUGGEST_VERSION="${PROJECT_VERSION}")
 
     add_executable(tst_ui tests/tst_ui.cpp)
-    target_sources(tst_ui PRIVATE src/app/launcher.cpp src/ui/popup.cpp)
+    target_sources(tst_ui PRIVATE src/app/launcher.cpp src/ui/popup.cpp
+                                  src/app/setup.cpp src/app/daemon.cpp src/app/cli.cpp)
     target_link_libraries(tst_ui PRIVATE tscore Qt6::Test Qt6::Widgets Qt6::Network)
+    target_compile_definitions(tst_ui PRIVATE TEXTSUGGEST_VERSION="${PROJECT_VERSION}")
     target_compile_definitions(tst_ui PRIVATE TEXTSUGGEST_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/data")
 
     add_executable(signal_race tests/signal_race.cpp)

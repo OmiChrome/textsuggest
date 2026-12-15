@@ -1,6 +1,7 @@
 #include <QtTest>
 
 #include "app/launcher.h"
+#include "app/setup.h"
 #include "ui/popup.h"
 
 #include <QApplication>
@@ -224,6 +225,72 @@ private slots:
         Launcher cmdLauncher;
         cmdLauncher.show(cmd);
         QCOMPARE(cmdLauncher.exitCode(), 0);
+    }
+
+    void setup_fixesWhatItCanAndSaysHowForTheRest()
+    {
+        QTemporaryDir tmp;
+        const QString bin = tmp.filePath("bin"), runtime = tmp.filePath("run");
+        QDir().mkpath(bin);
+        QDir().mkpath(runtime);
+        auto script = [&](const QString &name, const QByteArray &body) {
+            QFile f(bin + "/" + name);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("#!/bin/sh\n" + body);
+            f.close();
+            f.setPermissions(f.permissions() | QFileDevice::ExeOwner);
+        };
+        script("ydotool", "exit 0\n");
+        // systemctl --user enable --now ydotool: the service comes up and makes its socket
+        script("systemctl", "echo \"$*\" >> '" + tmp.filePath("systemctl.log").toUtf8() + "'\n"
+                            "[ -f '" + tmp.filePath("fail").toUtf8() + "' ] && { echo 'Unit ydotool.service not found.' >&2; exit 5; }\n"
+                            "touch '" + runtime.toUtf8() + "/.ydotool_socket'\n");
+        QFile uinput(tmp.filePath("uinput"));
+        QVERIFY(uinput.open(QIODevice::WriteOnly));
+        uinput.close();
+
+        const QByteArray oldPath = qgetenv("PATH"), oldConfig = qgetenv("XDG_CONFIG_HOME");
+        qputenv("PATH", (bin + ":" + oldPath).toUtf8());
+        qputenv("XDG_CONFIG_HOME", tmp.filePath("config").toUtf8());
+        qputenv("WAYLAND_DISPLAY", "ts-test");
+        qputenv("TEXTSUGGEST_TYPER", "ydotool");
+        SetupEnvironment env;
+        env.executable = "/usr/bin/textsuggest";
+        env.uinputPath = uinput.fileName();
+        env.runtimeDir = runtime;
+        env.serviceWaitMs = 1000;
+        env.startDaemon = false;
+
+        const SetupReport good = runSetup(env);
+        QVERIFY2(good.ok(), qPrintable(good.text()));
+        QVERIFY(good.text().contains("All set"));
+        QVERIFY(good.text().contains("Meta+Shift+Space"));
+        QVERIFY(QFile::exists(tmp.filePath("config/autostart/textsuggest.desktop")));
+        QVERIFY(QFile::exists(tmp.filePath("systemctl.log")));  // it enabled and started the service
+
+        // No access to /dev/uinput: say how to fix it, and don't try the service.
+        QFile::remove(runtime + "/.ydotool_socket");
+        QFile::remove(tmp.filePath("systemctl.log"));
+        env.uinputPath = tmp.filePath("missing-uinput");
+        const SetupReport noAccess = runSetup(env);
+        QVERIFY(!noAccess.ok());
+        QVERIFY(noAccess.text().contains("Log out and back in"));
+        QVERIFY(!QFile::exists(tmp.filePath("systemctl.log")));
+
+        // The service cannot start: show systemctl's reason and the command to retry.
+        env.uinputPath = uinput.fileName();
+        QFile marker(tmp.filePath("fail"));
+        QVERIFY(marker.open(QIODevice::WriteOnly));
+        marker.close();
+        const SetupReport noService = runSetup(env);
+        QVERIFY(!noService.ok());
+        QVERIFY2(noService.text().contains("Unit ydotool.service not found"), qPrintable(noService.text()));
+        QVERIFY(noService.text().contains("systemctl --user enable --now ydotool"));
+
+        qputenv("PATH", oldPath);
+        if (oldConfig.isNull()) qunsetenv("XDG_CONFIG_HOME"); else qputenv("XDG_CONFIG_HOME", oldConfig);
+        qunsetenv("WAYLAND_DISPLAY");
+        qunsetenv("TEXTSUGGEST_TYPER");
     }
 
 private:

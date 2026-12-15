@@ -9,3 +9,5 @@ Terminal=false
 Categories=Utility;
 Keywords=autocomplete;suggest;expansion;
 NoDisplay=true
+# Default global shortcut on KDE Plasma (change it in System Settings → Shortcuts → TextSuggest).
+X-KDE-Shortcuts=Meta+Shift+Space

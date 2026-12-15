@@ -8,7 +8,7 @@
 namespace ts {
 
 struct Command {
-    enum class Mode { Show, Daemon, Quit, InstallAutostart, Help, Version, Error };
+    enum class Mode { Show, Daemon, Quit, InstallAutostart, Setup, Help, Version, Error };
 
     Mode mode = Mode::Show;
     Options options;

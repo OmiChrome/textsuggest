@@ -21,12 +21,15 @@ jobs:
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
           cmake --build build -j"$(nproc)"
           QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure
+      - name: Pacman package (built, installed and smoke-tested)
+        run: packaging/arch/ci-makepkg.sh "${GITHUB_REF_NAME#v}"
       - name: Package
         run: |
           version="${GITHUB_REF_NAME#v}"
           DESTDIR="$PWD/stage" cmake --install build
           strip stage/usr/bin/textsuggest
-          mkdir dist
+          # A copy with a fixed name, so .../releases/latest/download/... always works.
+          cp dist/textsuggest-*.pkg.tar.zst dist/textsuggest-latest-x86_64.pkg.tar.zst
           tar -C stage -czf "dist/textsuggest-${version}-x86_64.tar.gz" usr
           git config --global --add safe.directory "$PWD"
           git archive --format=tar.gz --prefix="textsuggest-${version}/" -o "dist/textsuggest-${version}-src.tar.gz" HEAD

@@ -1,0 +1,6 @@
+# Lets the person logged in at the screen use /dev/uinput, which ydotool needs to type
+# into Wayland apps (KDE Plasma has no other way for a program to type). "uaccess"
+# grants it only to the active local session, while it is active; nobody is added to
+# the "input" group, which would also allow reading every keyboard. Same rule as the
+# steam-devices package uses for controllers.
+KERNEL=="uinput", SUBSYSTEM=="misc", TAG+="uaccess", OPTIONS+="static_node=uinput"

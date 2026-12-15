@@ -1,6 +1,7 @@
 #include "app/cli.h"
 #include "app/daemon.h"
 #include "app/launcher.h"
+#include "app/setup.h"
 #include "platform/desktop.h"
 
 #include <QApplication>
@@ -49,6 +50,14 @@ int main(int argc, char **argv)
         }
         printText(QStringLiteral("Autostart enabled (%1). TextSuggest will start its daemon at login.").arg(ts::autostartFilePath()), stdout);
         return 0;
+    }
+    case ts::Command::Mode::Setup: {
+        QCoreApplication app(argc, argv);
+        ts::SetupEnvironment env;
+        env.executable = QCoreApplication::applicationFilePath();
+        const ts::SetupReport report = ts::runSetup(env);
+        printText(report.text(), stdout);
+        return report.ok() ? 0 : 1;
     }
     case ts::Command::Mode::Quit: {
         QCoreApplication app(argc, argv);

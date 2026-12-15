@@ -19,16 +19,27 @@ Version 5 is a rewrite of the original TextSuggest (X11 + Qt 5 + dbus-c++) for m
 
 Your existing `~/.config/textsuggest/` files (`custom-words.json`, `history.json`, `ignore.json`, `processors/`) keep working unchanged.
 
-## Install (CachyOS / Arch)
+## Install (CachyOS / Arch): two commands, nothing to compile
 
 ```bash
-git clone https://github.com/OmiChrome/textsuggest.git
-cd textsuggest/packaging/arch
-makepkg -si
+sudo pacman -U https://github.com/OmiChrome/textsuggest/releases/latest/download/textsuggest-latest-x86_64.pkg.tar.zst
+```
+```bash
+textsuggest --setup
 ```
 
-This pulls in `qt6-base`, `qt6-wayland`, `wl-clipboard` and `ydotool`, builds, runs the test suite and installs.
-Optional: `sudo pacman -S libnotify` for error notifications.
+The first installs the ready-made package with everything it needs (`qt6-base`, `qt6-wayland`, `wl-clipboard`,
+`ydotool`). The second, run as yourself, checks your desktop, starts the typing service, makes TextSuggest start
+at login and starts it now. It ends with a ✓ for each step, or says exactly what to do for a ✗.
+
+**Try it:** in Kate or Firefox, type `helo`, select it, press <kbd>Meta</kbd>+<kbd>Shift</kbd>+<kbd>Space</kbd>,
+pick *hello* and press <kbd>Enter</kbd>. Change the key in *System Settings → Keyboard → Shortcuts → TextSuggest*.
+
+To remove it: `textsuggest --quit; sudo pacman -R textsuggest; rm ~/.config/autostart/textsuggest.desktop`.
+
+The package lets the person logged in at the screen use `/dev/uinput` (the virtual keyboard ydotool types with)
+through a udev `uaccess` rule, the same way Steam's controller support does. Nobody is added to the `input`
+group, which would also let programs read every keyboard.
 
 > **Why ydotool?** KWin does not implement the Wayland virtual-keyboard protocol, so `wtype` cannot type
 > on KDE Plasma. `ydotool` sends key events through the kernel (`/dev/uinput`) and works on any desktop.
@@ -44,41 +55,25 @@ Optional: `sudo pacman -S libnotify` for error notifications.
 > checked after pasting, it is left as is and you are told.
 > TextSuggest checks whether `wtype` works and uses it on compositors that support it (Sway, Hyprland).
 
-### Other distributions
+### Build it yourself
 
-Needs Qt ≥ 6.4 and CMake, plus `wl-clipboard` and `ydotool` (KDE, GNOME) or `wtype` (wlroots) on Wayland,
-or `xclip` + `xdotool` on X11.
+On Arch: `cd packaging/arch && makepkg -si`. Elsewhere you need Qt ≥ 6.4 and CMake, plus `wl-clipboard` and
+`ydotool` (KDE, GNOME) or `wtype` (wlroots) on Wayland, or `xclip` + `xdotool` on X11:
 
 ```bash
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
 cmake --build build
 sudo cmake --install build
+textsuggest --setup
 ```
 
-## Set up on KDE Plasma
+## If something does not work
 
-1. **Let your user send key events, then enable the typing service** (once).
-   Arch's ydotool package gives `/dev/uinput` to the `input` group, so join it:
-   ```bash
-   sudo usermod -aG input "$USER"
-   ```
-   Log out and back in (the new group only applies to a new session), then:
-   ```bash
-   systemctl --user enable --now ydotool
-   ```
-   Note that members of `input` can read and send all keyboard and mouse events; that is what
-   typing into other apps on Wayland requires.
-2. **Start the TextSuggest daemon at login** (makes the popup appear instantly):
-   ```bash
-   textsuggest --install-autostart
-   textsuggest --daemon &
-   ```
-3. **Bind a shortcut:** *System Settings → Keyboard → Shortcuts → Add New → Command or Script*,
-   command `textsuggest`, then assign a key such as <kbd>Meta</kbd>+<kbd>Space</kbd>.
-   Variant: `textsuggest --select-previous-word` selects the word before the cursor for you, so you do not need to select it first.
-4. If the popup appears but does not take keyboard focus, add a KWin rule:
-   *System Settings → Window Management → Window Rules → Add New*, match *Window class* `textsuggest`,
-   add *Focus stealing prevention → Force → None*.
+- Run `textsuggest --setup` again: it re-checks everything and says what is missing.
+- **The popup appears but ignores the keyboard:** add a KWin rule: *System Settings → Window Management →
+  Window Rules → Add New*, match *Window class* `textsuggest`, add *Focus stealing prevention → Force → None*.
+- **Want it to select the word for you?** Bind a second shortcut to `textsuggest --select-previous-word`
+  (*System Settings → Keyboard → Shortcuts → Add New → Command or Script*).
 
 ## Use
 
@@ -149,12 +144,13 @@ textsuggest [options] [word]
   --daemon                   Stay resident so later calls appear instantly
   --quit                     Stop the daemon
   --install-autostart        Start the daemon at login
+  --setup                    Check and finish the setup (typing service, autostart, daemon)
 ```
 
 ## Troubleshooting
 
-- **Nothing gets typed:** run `systemctl --user status ydotool`; it must be active. A `/dev/uinput`
-  permission error means your user is not in the `input` group yet (see setup step 1; log out and in after adding it). Try `ydotool type hello` in a text field.
+- **Nothing gets typed:** run `textsuggest --setup`; every line should show ✓. Then try `ydotool type hello`
+  in a text field.
   The error TextSuggest shows (as a notification, or on stderr) names the tool that failed.
 - **Wrong characters on a non-US keyboard layout:** ydotool's `type` maps ASCII onto US key positions, so on
   layouts such as AZERTY or Dvorak some letters can come out wrong. Non-ASCII text is already pasted instead.
