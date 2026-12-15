@@ -14,6 +14,7 @@
 #include <QElapsedTimer>
 #include <QFile>
 #include <QLockFile>
+#include <QMimeData>
 #include <QTemporaryDir>
 
 #include <future>
@@ -58,9 +59,7 @@ struct FakeClipboard {
         writeFile(tmp.path() + "/bin/wl-paste",
                   ("#!/bin/sh\nS='" + s + "'\n"
                    "empty() { if [ -f \"$S/empty-message\" ]; then cat \"$S/empty-message\" >&2; else echo 'Nothing is copied' >&2; fi; exit 1; }\n"
-                   "if [ \"$1\" = --list-types ]; then [ -f \"$S/list-fails\" ] && { echo 'Failed to connect to a Wayland server' >&2; exit 1; }; [ -f \"$S/type\" ] || empty; cat \"$S/type\"; echo; exit 0; fi\n"
-                   // swap-on-read: something else is copied between the listing and the read
-                   "if [ -f \"$S/swap-type\" ]; then mv \"$S/swap-type\" \"$S/type\"; mv \"$S/swap-data\" \"$S/data\"; fi\n"
+                   "if [ \"$1\" = --list-types ]; then [ -f \"$S/type\" ] || empty; cat \"$S/type\"; echo; exit 0; fi\n"
                    "if [ -f \"$S/probe-fails\" ] && [ -f \"$S/pasted\" ]; then echo 'Failed to connect to a Wayland server' >&2; exit 1; fi\n"
                    "[ -f \"$S/data\" ] || empty\ncat \"$S/data\"\n").toUtf8(), true);
         writeFile(tmp.path() + "/bin/wl-copy",
@@ -70,6 +69,8 @@ struct FakeClipboard {
                    "printf 'text/plain;charset=utf-8' > \"$S/type\"; printf '%s' \"$2\" > \"$S/data\"; touch \"$S/pasted\"\n").toUtf8(), true);
         writeFile(tmp.path() + "/bin/ydotool",
                   ("#!/bin/sh\nS='" + s + "'\necho \"$*\" >> \"$S/ydotool.log\"\n"
+                   // clear-on-paste: the app (or the user) clears the clipboard right after Ctrl+V
+                   "if [ \"$1\" = key ] && [ -f \"$S/clear-on-paste\" ]; then rm -f \"$S/type\" \"$S/data\"; fi\n"
                    "[ -f \"$S/ydotool-fails\" ] && exit 1\nexit 0\n").toUtf8(), true);
         qputenv("PATH", (tmp.path() + "/bin:" + oldPath).toUtf8());
     }
@@ -78,6 +79,17 @@ struct FakeClipboard {
     {
         writeFile(state() + "/type", type);
         writeFile(state() + "/data", data);
+    }
+    // What the popup would capture: one offer with every listed type and its data.
+    desktop::SavedClipboard snapshot() const
+    {
+        QMimeData mime;
+        const QByteArray types = read("type"), data = read("data");
+        if (types != "<missing>")
+            for (const QByteArray &t : types.split('\n'))
+                if (!t.isEmpty())
+                    mime.setData(QString::fromUtf8(t), data);
+        return desktop::snapshotClipboard(&mime);
     }
     QByteArray read(const QString &name) const
     {
@@ -844,7 +856,7 @@ printf '%s\n' "$2" | sed 's/^shout://' | tr a-z A-Z
         const QByteArray png("\x89PNG\r\n\x1a\n\0\x01binary", 16);
         cb.set("image/png", png);
         QString error;
-        QVERIFY2(desktop::typeText(FakeClipboard::backend(), QStringLiteral("café"), &error), qPrintable(error));
+        QVERIFY2(desktop::typeText(FakeClipboard::backend(), QStringLiteral("café"), cb.snapshot(), &error), qPrintable(error));
         QVERIFY(cb.read("ydotool.log").contains("key 29:1 47:1 47:0 29:0"));
         QCOMPARE(cb.read("type"), QByteArray("image/png"));
         QCOMPARE(cb.read("data"), png);  // byte for byte, NULs included
@@ -855,13 +867,13 @@ printf '%s\n' "$2" | sed 's/^shout://' | tr a-z A-Z
         {
             FakeClipboard cb;
             cb.set("text/html\ntext/plain;charset=utf-8", "old text");
-            QVERIFY(desktop::typeText(FakeClipboard::backend(), QStringLiteral("naïve"), nullptr));
+            QVERIFY(desktop::typeText(FakeClipboard::backend(), QStringLiteral("naïve"), cb.snapshot(), nullptr));
             QCOMPARE(cb.read("type"), QByteArray("text/plain;charset=utf-8"));
             QCOMPARE(cb.read("data"), QByteArray("old text"));
         }
         {
             FakeClipboard cb;  // nothing copied before: nothing left behind after
-            QVERIFY(desktop::typeText(FakeClipboard::backend(), QStringLiteral("über"), nullptr));
+            QVERIFY(desktop::typeText(FakeClipboard::backend(), QStringLiteral("über"), cb.snapshot(), nullptr));
             QCOMPARE(cb.read("data"), QByteArray("<missing>"));
         }
     }
@@ -872,7 +884,7 @@ printf '%s\n' "$2" | sed 's/^shout://' | tr a-z A-Z
         cb.set("text/plain", "keep me");
         writeFile(cb.state() + "/ydotool-fails", "");
         QString error;
-        QVERIFY(!desktop::typeText(FakeClipboard::backend(), QStringLiteral("café"), &error));
+        QVERIFY(!desktop::typeText(FakeClipboard::backend(), QStringLiteral("café"), cb.snapshot(), &error));
         QVERIFY(error.contains("ydotool failed"));
         QCOMPARE(cb.read("data"), QByteArray("keep me"));
     }
@@ -880,57 +892,75 @@ printf '%s\n' "$2" | sed 's/^shout://' | tr a-z A-Z
     void desktop_pasteRefusedWhenClipboardStateUnknownOrSecret()
     {
         {
-            FakeClipboard cb;  // listing fails for a reason other than "nothing copied"
+            FakeClipboard cb;  // the popup could not read the clipboard (no focus, say)
             cb.set("text/plain", "unsaved work");
-            writeFile(cb.state() + "/list-fails", "");
             QString error;
-            QVERIFY(!desktop::typeText(FakeClipboard::backend(), QStringLiteral("café"), &error));
+            QVERIFY(!desktop::typeText(FakeClipboard::backend(), QStringLiteral("café"), desktop::SavedClipboard{}, &error));
             QVERIFY(error.contains("Could not read your clipboard"));
             QCOMPARE(cb.read("data"), QByteArray("unsaved work"));
             QCOMPARE(cb.read("ydotool.log"), QByteArray("<missing>"));  // nothing pasted
+            QVERIFY(!desktop::snapshotClipboard(nullptr).readable);
         }
         {
             FakeClipboard cb;  // a password manager's secret
             cb.set("text/plain;charset=utf-8\nx-kde-passwordManagerHint", "hunter2");
             QString error;
-            QVERIFY(!desktop::typeText(FakeClipboard::backend(), QStringLiteral("café"), &error));
+            QVERIFY(!desktop::typeText(FakeClipboard::backend(), QStringLiteral("café"), cb.snapshot(), &error));
             QVERIFY(error.contains("password"));
             QCOMPARE(cb.read("data"), QByteArray("hunter2"));
             QCOMPARE(cb.read("ydotool.log"), QByteArray("<missing>"));
         }
     }
 
-    void desktop_pasteAcceptsOldWlPasteEmptyMessage()
+    void desktop_snapshotReadsBytesFromTheCheckedOffer()
     {
-        FakeClipboard clip;  // wl-paste 2.1 says "No selection" for an empty clipboard
-        writeFile(clip.state() + "/empty-message", "No selection\n");
-        QString error;
-        QVERIFY2(desktop::typeText(FakeClipboard::backend(), QStringLiteral("café"), &error), qPrintable(error));
-        QCOMPARE(clip.read("type"), QByteArray("<missing>"));  // cleared again, as it was
+        // One clipboard offer, as QClipboard gives it: the formats checked for the secret
+        // mark and the bytes saved must come from this same object, and a marked
+        // secret's bytes must not be read at all.
+        struct Offer : QMimeData {
+            QStringList types;
+            mutable QStringList reads;
+            QStringList formats() const override { return types; }
+            QVariant retrieveData(const QString &type, QMetaType) const override
+            {
+                reads << type;
+                return QByteArray("bytes of " + type.toUtf8());
+            }
+        };
+        Offer plain;
+        plain.types = {"text/html", "text/plain;charset=utf-8", "image/png"};
+        const desktop::SavedClipboard kept = desktop::snapshotClipboard(&plain);
+        QVERIFY(kept.readable && !kept.sensitive && !kept.empty);
+        QCOMPARE(kept.type, QStringLiteral("text/plain;charset=utf-8"));
+        QCOMPARE(kept.data, QByteArray("bytes of text/plain;charset=utf-8"));
+        QCOMPARE(plain.reads, QStringList{"text/plain;charset=utf-8"});
+
+        Offer secret;
+        secret.types = {"text/plain;charset=utf-8", "x-kde-passwordManagerHint"};
+        const desktop::SavedClipboard refused = desktop::snapshotClipboard(&secret);
+        QVERIFY(refused.sensitive);
+        QVERIFY(refused.data.isEmpty());
+        QVERIFY(secret.reads.isEmpty());  // the password was never read
+
+        Offer none;
+        const desktop::SavedClipboard empty = desktop::snapshotClipboard(&none);
+        QVERIFY(empty.readable && empty.empty);
     }
 
-    void desktop_pasteRefusedWhenSecretCopiedDuringSave()
+    void desktop_restoreKeepsClipboardClearedAfterPaste()
     {
-        FakeClipboard clip;
-        clip.set("text/plain;charset=utf-8", "notes");
-        // Between the listing and the read, a password manager copies a secret.
-        writeFile(clip.state() + "/swap-type", "text/plain;charset=utf-8\nx-kde-passwordManagerHint");
-        writeFile(clip.state() + "/swap-data", "hunter2");
-        QString error;
-        QVERIFY(!desktop::typeText(FakeClipboard::backend(), QStringLiteral("café"), &error));
-        QVERIFY2(error.contains("password"), qPrintable(error));
-        QCOMPARE(clip.read("ydotool.log"), QByteArray("<missing>"));  // nothing pasted
-        QCOMPARE(clip.read("data"), QByteArray("hunter2"));           // the secret is left alone
-        QVERIFY(clip.read("type").contains("x-kde-passwordManagerHint"));
-
-        // Any other change in between also means the bytes can't be trusted.
-        FakeClipboard other;
-        other.set("text/plain;charset=utf-8", "notes");
-        writeFile(other.state() + "/swap-type", "image/png");
-        writeFile(other.state() + "/swap-data", "PNG");
-        QVERIFY(!desktop::typeText(FakeClipboard::backend(), QStringLiteral("café"), &error));
-        QCOMPARE(other.read("ydotool.log"), QByteArray("<missing>"));
-        QCOMPARE(other.read("data"), QByteArray("PNG"));
+        // Someone clears the clipboard right after our Ctrl+V; wl-paste 2.1 then says
+        // "No selection" (2.2: "Nothing is copied"). That newer state is kept.
+        for (const QByteArray msg : {QByteArray("No selection\n"), QByteArray("Nothing is copied\n")}) {
+            FakeClipboard clip;
+            clip.set("text/plain;charset=utf-8", "notes");
+            const desktop::SavedClipboard saved = clip.snapshot();
+            writeFile(clip.state() + "/empty-message", msg);
+            writeFile(clip.state() + "/clear-on-paste", "");
+            QString error;
+            QVERIFY2(desktop::typeText(FakeClipboard::backend(), QStringLiteral("café"), saved, &error), qPrintable(error));
+            QCOMPARE(clip.read("type"), QByteArray("<missing>"));  // still cleared, not "notes"
+        }
     }
 
     void desktop_pasteReportsUnverifiedRestore()
@@ -939,7 +969,7 @@ printf '%s\n' "$2" | sed 's/^shout://' | tr a-z A-Z
         clip.set("text/plain;charset=utf-8", "notes");
         writeFile(clip.state() + "/probe-fails", "");  // the check after pasting fails
         QString error;
-        QVERIFY(!desktop::typeText(FakeClipboard::backend(), QStringLiteral("café"), &error));
+        QVERIFY(!desktop::typeText(FakeClipboard::backend(), QStringLiteral("café"), clip.snapshot(), &error));
         QVERIFY2(error.startsWith("The text was pasted.") && error.contains("Could not check"), qPrintable(error));
         QVERIFY(clip.read("ydotool.log").contains("key"));       // pasted once
         QCOMPARE(clip.read("ydotool.log").count("key"), 1);       // and not repeated
@@ -961,7 +991,7 @@ printf '%s\n' "$2" | sed 's/^shout://' | tr a-z A-Z
         QCOMPARE(w.typer, desktop::Typer::None);     // refused, with a reason
         QVERIFY(w.note.contains("Wayland"));
         QString error;
-        QVERIFY(!desktop::typeText(w, "x", &error));
+        QVERIFY(!desktop::typeText(w, "x", desktop::SavedClipboard{}, &error));
         QCOMPARE(error, w.note);
     }
 

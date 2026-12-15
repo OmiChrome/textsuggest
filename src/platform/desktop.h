@@ -1,8 +1,11 @@
 #pragma once
 
+#include <QByteArray>
 #include <QList>
 #include <QString>
 #include <QStringList>
+
+class QMimeData;
 
 namespace ts::desktop {
 
@@ -45,9 +48,26 @@ Invocation readSelectionInvocation(const Backend &backend);
 bool parseTyper(const QString &name, Typer *out);
 // True when the text must be pasted instead of typed with this backend.
 bool needsPaste(const Backend &backend, const QString &text);
-// Types the text into the focused window, pasting via the clipboard when needed
-// (the previous clipboard text is restored). Never types a partial fallback.
-bool typeText(const Backend &backend, const QString &text, QString *error);
+// What was on the clipboard before we pasted, to put it back afterwards.
+// wl-copy can offer only one format, so one is kept: plain text when there is any
+// (what every app can paste), otherwise the first format offered (an image, say).
+struct SavedClipboard {
+    bool readable = false;   // false: unknown state, so we must not replace it
+    bool empty = false;
+    bool sensitive = false;  // holds a password manager's secret
+    QString type;
+    QByteArray data;
+};
+
+// Takes the snapshot from one clipboard offer, as QClipboard hands it over: its list
+// of formats and the bytes read come from that same offer, so the secret check and
+// the saved bytes cannot belong to two different copies. Null means unknown.
+SavedClipboard snapshotClipboard(const QMimeData *mime);
+
+// Types the text into the focused window, pasting via the clipboard when needed, and
+// then puts `saved` back. Pasting is refused unless `saved` is readable and not
+// sensitive. Never types a partial fallback.
+bool typeText(const Backend &backend, const QString &text, const SavedClipboard &saved, QString *error);
 
 bool run(const Invocation &invocation, int timeoutMs = 3000);
 QString readPrimarySelection(const Backend &backend);

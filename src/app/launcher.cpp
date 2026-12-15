@@ -3,6 +3,8 @@
 #include "core/suggester.h"
 
 #include <QSet>
+#include <QClipboard>
+#include <QGuiApplication>
 #include <QTimer>
 
 #include <cstdio>
@@ -201,20 +203,35 @@ void Launcher::accept(const QString &word, bool raw)
         persist();
     }
 
+    const QString text = ex.text;
+    // Read the clipboard now, while the popup has keyboard focus: on Wayland only the
+    // focused window is told what is on it, and then as one offer whose formats and
+    // bytes belong together. Once the popup closes, that is no longer possible.
+    const desktop::SavedClipboard saved =
+        desktop::needsPaste(m_backend, text) ? captureClipboard() : desktop::SavedClipboard{};
+
     m_popup.dismiss();
     m_typing = true;
-    const QString text = ex.text;
-    QTimer::singleShot(kFocusReturnDelayMs, this, [this, text] {
-        typeOut(text);
+    QTimer::singleShot(kFocusReturnDelayMs, this, [this, text, saved] {
+        typeOut(text, saved);
         m_typing = false;
         emit done();
     });
 }
 
-void Launcher::typeOut(const QString &text)
+desktop::SavedClipboard Launcher::captureClipboard() const
+{
+    // Without keyboard focus a Wayland client may hold a stale offer or none, which
+    // would look empty: treat that as unknown, so nothing is pasted or overwritten.
+    if (QGuiApplication::platformName() == QLatin1String("wayland") && !QGuiApplication::focusWindow())
+        return {};
+    return desktop::snapshotClipboard(QGuiApplication::clipboard()->mimeData(QClipboard::Clipboard));
+}
+
+void Launcher::typeOut(const QString &text, const desktop::SavedClipboard &saved)
 {
     QString error;
-    if (!desktop::typeText(m_backend, text, &error)) {
+    if (!desktop::typeText(m_backend, text, saved, &error)) {
         desktop::notify(QStringLiteral("TextSuggest"), error);
         std::fprintf(stderr, "textsuggest: %s\n", qPrintable(error));
         m_exitCode = 1;

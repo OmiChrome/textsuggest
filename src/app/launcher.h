@@ -33,7 +33,8 @@ private:
     void refresh(const QString &query);
     void updatePreview();
     void accept(const QString &word, bool raw);
-    void typeOut(const QString &text);
+    desktop::SavedClipboard captureClipboard() const;
+    void typeOut(const QString &text, const desktop::SavedClipboard &saved);
     void persist();
     void runPrintOnly(const QString &query, bool explicitWord);
 

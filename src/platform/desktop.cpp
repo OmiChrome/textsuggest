@@ -4,6 +4,7 @@
 
 #include <QFile>
 #include <QMap>
+#include <QMimeData>
 #include <QProcess>
 #include <QSet>
 #include <QStandardPaths>
@@ -11,7 +12,6 @@
 #include <QDir>
 #include <QThread>
 
-#include <optional>
 
 namespace ts::desktop {
 namespace {
@@ -234,76 +234,10 @@ Invocation readSelectionInvocation(const Backend &backend)
 
 namespace {
 
-// What was on the clipboard before we pasted, to put it back afterwards.
-// wl-copy can offer only one format, so one is kept: plain text when there is any
-// (what every app can paste), otherwise the first format offered (an image, say).
-struct SavedClipboard {
-    bool readable = false;  // false: unknown state, so we must not replace it
-    bool empty = false;
-    bool sensitive = false;  // holds a password manager's secret
-    QString type;
-    QByteArray data;
-};
-
 // wl-paste's own words for an empty clipboard: 2.2 and later, then 2.1.
 bool saysEmpty(const ProcessResult &r)
 {
     return r.error.contains(QLatin1String("Nothing is copied")) || r.error.contains(QLatin1String("No selection"));
-}
-
-// The formats offered now, or nullopt if that cannot be told (an empty list is empty).
-std::optional<QStringList> offeredTypes()
-{
-    const ProcessResult types = runProcess(QStringLiteral("wl-paste"), {QStringLiteral("--list-types")}, 1000);
-    if (!types.started || types.timedOut)
-        return std::nullopt;
-    if (types.exitCode != 0)
-        return saysEmpty(types) ? std::optional<QStringList>(QStringList()) : std::nullopt;
-    return types.output.split(QLatin1Char('\n'), Qt::SkipEmptyParts);
-}
-
-SavedClipboard saveClipboard()
-{
-    SavedClipboard saved;
-    const std::optional<QStringList> offered = offeredTypes();
-    if (!offered)
-        return saved;  // unknown state: saved stays unreadable and nothing is replaced
-    if (offered->isEmpty()) {
-        saved.readable = true;
-        saved.empty = true;
-        return saved;
-    }
-    // A password manager marked this as secret. Restoring it would drop that mark,
-    // and clipboard history (Klipper) would then keep the password: don't touch it.
-    const QLatin1String secretHint("x-kde-passwordManagerHint");
-    if (offered->contains(secretHint)) {
-        saved.sensitive = true;
-        return saved;
-    }
-    for (const char *t : {"text/plain;charset=utf-8", "text/plain", "UTF8_STRING", "STRING", "TEXT"}) {
-        if (offered->contains(QLatin1String(t))) {
-            saved.type = QLatin1String(t);
-            break;
-        }
-    }
-    if (saved.type.isEmpty())
-        saved.type = offered->first();
-    const ProcessResult data = runProcess(QStringLiteral("wl-paste"),
-                                          {QStringLiteral("--no-newline"), QStringLiteral("--type"), saved.type}, 2000);
-    if (!data.ok())
-        return saved;
-    // Each wl-paste call sees the clipboard as it is then. If anything was copied
-    // between the listing and the read, the bytes may belong to another offer, maybe
-    // a secret: list again and keep them only if nothing changed.
-    const std::optional<QStringList> after = offeredTypes();
-    if (!after || *after != *offered) {
-        if (after && after->contains(secretHint))
-            saved.sensitive = true;
-        return saved;
-    }
-    saved.readable = true;
-    saved.data = data.rawOutput;
-    return saved;
 }
 
 enum class Restore { Done, KeptNewer, Unverified, Failed };
@@ -331,7 +265,37 @@ Restore restoreClipboard(const SavedClipboard &saved, const QString &pasted)
 
 } // namespace
 
-bool typeText(const Backend &backend, const QString &text, QString *error)
+SavedClipboard snapshotClipboard(const QMimeData *mime)
+{
+    SavedClipboard saved;
+    if (!mime)
+        return saved;
+    const QStringList offered = mime->formats();
+    if (offered.isEmpty()) {
+        saved.readable = true;
+        saved.empty = true;
+        return saved;
+    }
+    // A password manager marked this as secret. Restoring it would drop that mark,
+    // and clipboard history (Klipper) would then keep the password: don't touch it.
+    if (offered.contains(QLatin1String("x-kde-passwordManagerHint"))) {
+        saved.sensitive = true;
+        return saved;
+    }
+    for (const char *t : {"text/plain;charset=utf-8", "text/plain", "UTF8_STRING", "STRING", "TEXT"}) {
+        if (offered.contains(QLatin1String(t))) {
+            saved.type = QLatin1String(t);
+            break;
+        }
+    }
+    if (saved.type.isEmpty())
+        saved.type = offered.first();
+    saved.data = mime->data(saved.type);  // from the same offer as `offered`
+    saved.readable = true;
+    return saved;
+}
+
+bool typeText(const Backend &backend, const QString &text, const SavedClipboard &saved, QString *error)
 {
     auto fail = [error](const QString &why) {
         if (error)
@@ -349,9 +313,7 @@ bool typeText(const Backend &backend, const QString &text, QString *error)
         return fail(QStringLiteral("This text has non-ASCII characters and needs wl-clipboard to be pasted."));
 
     const bool paste = needsPaste(backend, text);
-    SavedClipboard saved;
     if (paste) {
-        saved = saveClipboard();
         if (saved.sensitive)
             return fail(QStringLiteral("Your clipboard holds a password, so the text was not pasted "
                                        "(it has non-ASCII characters, which ydotool cannot type)."));
