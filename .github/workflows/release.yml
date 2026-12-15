@@ -1,9 +1,17 @@
 name: Release
 
-# Push a tag like v5.0.0 to build on Arch Linux, run the tests and publish a GitHub release.
+# Builds on Arch Linux, runs the tests and attaches the packages to a GitHub release.
+# Either push a tag like v5.0.0, or publish a release on GitHub's website (Releases →
+# Draft a new release → tag v5.0.0 → Publish): the files are added to it in a few minutes.
 on:
   push:
     tags: ['v*']
+  release:
+    types: [published]
+
+# Publishing on the website creates the tag too, so both triggers can fire: run once at a time.
+concurrency:
+  group: release-${{ github.ref_name }}
 
 permissions:
   contents: write
@@ -38,7 +46,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/* \
-            --repo "$GITHUB_REPOSITORY" \
-            --title "TextSuggest ${GITHUB_REF_NAME#v} — Wayland / KDE Plasma" \
-            --notes-file packaging/RELEASE_NOTES.md
+          title="TextSuggest ${GITHUB_REF_NAME#v} — Wayland / KDE Plasma"
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+              --title "$title" --notes-file packaging/RELEASE_NOTES.md
+            gh release upload "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" \
+              --title "$title" --notes-file packaging/RELEASE_NOTES.md
+          fi
