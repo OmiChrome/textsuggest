@@ -1,0 +1,43 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  arch:
+    name: Arch Linux (CachyOS-like)
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    steps:
+      - name: Install dependencies
+        run: pacman -Syu --noconfirm --needed base-devel git cmake qt6-base qt6-wayland
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
+          cmake --build build -j"$(nproc)"
+      - name: Test
+        run: QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure
+      - name: Install into a staging dir
+        run: DESTDIR="$PWD/stage" cmake --install build && find stage -type f
+      - name: Build, install and smoke-test the pacman package
+        run: packaging/arch/ci-makepkg.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: textsuggest-arch-package
+          path: dist/*.pkg.tar.zst
+
+  ubuntu:
+    name: Ubuntu 24.04 (Qt 6.4, oldest supported)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: sudo apt-get update && sudo apt-get install -y qt6-base-dev cmake g++
+      - name: Build
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build -j"$(nproc)"
+      - name: Test
+        run: QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure

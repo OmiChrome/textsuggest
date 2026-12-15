@@ -1,0 +1,38 @@
+# Maintainer: TextSuggest contributors
+# Builds from this checkout:  cd packaging/arch && makepkg -si
+pkgname=textsuggest
+pkgver=5.0.0
+pkgrel=1
+install=textsuggest.install
+pkgdesc="Universal autocomplete and text expansion for Wayland (KDE Plasma) and X11"
+arch=('x86_64' 'aarch64')
+url="https://github.com/OmiChrome/textsuggest"
+license=('GPL-3.0-or-later')
+depends=('qt6-base' 'qt6-wayland' 'wl-clipboard' 'ydotool')
+makedepends=('cmake')
+optdepends=(
+    'wtype: typing on wlroots compositors (Sway, Hyprland); KWin does not support it'
+    'libnotify: desktop notifications for errors (notify-send)'
+    'xdotool: typing in an X11 session'
+    'xclip: reading the selection in an X11 session'
+)
+source=()
+sha256sums=()
+
+_srcroot() { realpath "$startdir/../.."; }
+
+build() {
+    cmake -S "$(_srcroot)" -B build \
+        -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_INSTALL_PREFIX=/usr \
+        -DTEXTSUGGEST_BUILD_TESTS=ON
+    cmake --build build
+}
+
+check() {
+    QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure
+}
+
+package() {
+    DESTDIR="$pkgdir" cmake --install build
+}

@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=TextSuggest
+GenericName=Universal Autocomplete
+Comment=Autocomplete and text expansion in any app (Wayland and X11)
+Exec=textsuggest
+Icon=input-keyboard
+Terminal=false
+Categories=Utility;
+Keywords=autocomplete;suggest;expansion;
+NoDisplay=true
+# Default global shortcut on KDE Plasma (change it in System Settings → Shortcuts → TextSuggest).
+X-KDE-Shortcuts=Meta+Shift+Space

@@ -1,319 +1,175 @@
 # TextSuggest
-### Universal Autocomplete
+### Universal autocomplete — now for Wayland (KDE Plasma) and X11
 
-[![TextSuggest logo](img/TextSuggest-banner.png)](https://bharadwaj-raju.itch.io/textsuggest)
+![TextSuggest popup](img/popup-dark.png)
 
-## [**Download Here**](https://bharadwaj-raju.itch.io/textsuggest#download)
+Select a word in **any** app, press your shortcut, pick a suggestion, and TextSuggest types it for you.
+It also expands your own abbreviations, does quick math, and inserts command output.
 
-Autocomplete, text expansion, etc, in all GUI apps (on X11).
+Version 5 is a rewrite of the original TextSuggest (X11 + Qt 5 + dbus-c++) for modern Linux desktops:
 
-TextSuggest supports [multiple languages](#other-languages) and [extensions](#extensions).
+| | v4 (original) | v5 |
+|---|---|---|
+| Wayland / KDE Plasma 6 | ✗ | ✓ (`wl-paste` + `ydotool`; `wtype` on wlroots compositors) |
+| X11 | ✓ | ✓ (`xclip` + `xdotool`) |
+| Toolkit | Qt 5, dbus-c++, xcb, libxdo | Qt 6 only |
+| Processes | server + UI over D-Bus | one binary, optional resident daemon |
+| `= math` | ran `python3 -c` on your text | built-in safe evaluator (no code execution) |
+| Look | plain | soft dark theme (or your KDE colours) |
 
-![TextSuggest in action](img/demo.png)
+Your existing `~/.config/textsuggest/` files (`custom-words.json`, `history.json`, `ignore.json`, `processors/`) keep working unchanged.
 
-Licensed under the [GNU GPL 3](https://www.gnu.org/licenses/gpl.txt). TextSuggest is free as in freedom.
+## Install (CachyOS / Arch): two commands, nothing to compile
 
-[Acknowledgements for the dictionaries.](#dictionary-credits)
+```bash
+sudo pacman -U https://github.com/OmiChrome/textsuggest/releases/latest/download/textsuggest-latest-x86_64.pkg.tar.zst
+```
+```bash
+textsuggest --setup
+```
 
-## Overview
+The first installs the ready-made package with everything it needs (`qt6-base`, `qt6-wayland`, `wl-clipboard`,
+`ydotool`). The second, run as yourself, checks your desktop, starts the typing service, makes TextSuggest start
+at login and starts it now. It ends with a ✓ for each step, or says exactly what to do for a ✗.
 
-TextSuggest is a program that shows completions for the word selected or (optionally) currently being typed.
+**Try it:** in Kate or Firefox, type `helo`, select it, press <kbd>Meta</kbd>+<kbd>Shift</kbd>+<kbd>Space</kbd>,
+pick *hello* and press <kbd>Enter</kbd>. Change the key in *System Settings → Keyboard → Shortcuts → TextSuggest*.
 
-It is generally bound to a keyboard shortcut.
+To remove it: `textsuggest --quit; sudo pacman -R textsuggest; rm ~/.config/autostart/textsuggest.desktop`.
 
-## Features
+The package lets the person logged in at the screen use `/dev/uinput` (the virtual keyboard ydotool types with)
+through a udev `uaccess` rule, the same way Steam's controller support does. Nobody is added to the `input`
+group, which would also let programs read every keyboard.
 
-Click on these for more info:
+> **Why ydotool?** KWin does not implement the Wayland virtual-keyboard protocol, so `wtype` cannot type
+> on KDE Plasma. `ydotool` sends key events through the kernel (`/dev/uinput`) and works on any desktop.
+> It types ASCII directly; other text (é, ü, emoji, CJK) is pasted via the clipboard, which is then restored
+> (one format: the plain text, or an image if that is all there was; unless you copied something newer meanwhile).
+> The popup saves the clipboard itself, at the moment you press Enter, while it has keyboard focus; the formats it
+> checks and the contents it saves come from that one copy. Such text is not pasted at all if the clipboard cannot
+> be read (for instance if the popup did not have focus) or if it holds a password marked as secret
+> (`x-kde-passwordManagerHint`, which KeePassXC and some other password managers set); a secret is never read.
+> A password copied without that mark looks like any other text and is restored as such. Something copied in the
+> fraction of a second between pressing Enter and the paste is replaced, and if another program copies something in
+> the instant between TextSuggest's copy and its Ctrl+V, that is what gets pasted. If the clipboard cannot be
+> checked after pasting, it is left as is and you are told.
+> TextSuggest checks whether `wtype` works and uses it on compositors that support it (Sway, Hyprland).
 
-<details><summary><b>Fast</b></summary>
-<p><br />
-TextSuggest is extremely fast. It does a fuzzy search of the full included English dictionary in 0.0005 seconds.
-</p>
-</details> <br />
+### Build it yourself
 
-<details><summary><b>Universal Autocomplete</b></summary>
-<p><br />
-TextSuggest can provide autocomplete in any GUI app on X11.
-</p>
-</details> <br />
+On Arch: `cd packaging/arch && makepkg -si`. Elsewhere you need Qt ≥ 6.4 and CMake, plus `wl-clipboard` and
+`ydotool` (KDE, GNOME) or `wtype` (wlroots) on Wayland, or `xclip` + `xdotool` on X11:
 
-<details><summary><b>Text Expansions, and more</b></summary>
-<p><br />
-<p>TextSuggest can handle a range of expansions.</p>
+```bash
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
+cmake --build build
+sudo cmake --install build
+textsuggest --setup
+```
 
-<b>Custom words</b>
+## If something does not work
 
-<p>Simply add them to <code>~/.config/textsuggest/custom-words.json</code> in a JSON format like this:</p>
+- Run `textsuggest --setup` again: it re-checks everything and says what is missing.
+- **The popup appears but ignores the keyboard:** add a KWin rule: *System Settings → Window Management →
+  Window Rules → Add New*, match *Window class* `textsuggest`, add *Focus stealing prevention → Force → None*.
+- **Want it to select the word for you?** Bind a second shortcut to `textsuggest --select-previous-word`
+  (*System Settings → Keyboard → Shortcuts → Add New → Command or Script*).
 
-<pre><code class="language-javascript">{
-    "custom": "Expansion",
-    "another": "Another expansion"
+## Use
+
+Select a word (or part of one), press the shortcut, then:
+
+| Key | Action |
+|---|---|
+| type | filter suggestions (fuzzy: `inting` finds *painting*, *interesting*) |
+| <kbd>↑</kbd> <kbd>↓</kbd> <kbd>Tab</kbd> <kbd>PgUp</kbd> <kbd>PgDn</kbd> | move |
+| <kbd>Enter</kbd> | type the suggestion (replacing the selection) |
+| <kbd>Alt</kbd>+<kbd>Enter</kbd> | type it raw, without expansion or processing |
+| <kbd>Shift</kbd>+<kbd>Del</kbd> | forget it from history |
+| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Del</kbd> | never suggest it again |
+| <kbd>Esc</kbd> or click elsewhere | close |
+
+The line under the list previews what will be typed.
+
+### Custom words
+
+`~/.config/textsuggest/custom-words.json`:
+
+```json
+{
+    "brb": "be right back",
+    "sig": "Kind regards,\nAlex",
+    "today": "$ date +%F",
+    "tip": "= 48.20 * 0.18"
 }
-</code></pre>
-
-<p>and whenever 'custom' is typed, 'Expansion' will be typed. Similarly for 'another' ('Another expansion').</p>
-
-<p>Whenever you type an unknown word, it is automatically added to your custom words file.</p>
-
-<b>Commands</b>
-
-<p>Inserts the output of a command:</p>
-
-<pre><code>$ls -l
-</code></pre>
-
-<p>when typed into a TextSuggest window, will insert output of <code>ls -l</code> as if it was run in a shell.</p>
-
-<h4>Custom words + Commands</h4>
-
-<p>Add in <code>~/.config/textsuggest/custom-words.json</code>:</p>
-
-<pre><code>"custom": "$ command --opts"
-</code></pre>
-
-<p>and whenever you type 'custom' into TextSuggest, the output of <code>command --opts</code> will be inserted.</p>
-
-<b>Math</b>
-
-<p>Simply type into TextSuggest:</p>
-
-<pre><code>= 2 + 3
-</code></pre>
-
-<p>And '5' will be inserted. You can do any math expression that Python supports.</p>
-
-<p>You can also use any function in the Python <a href="https://docs.python.org/3/library/math.html"><code>math</code></a> library, for example <code>= sqrt(25)</code> for √25.</p>
-
-<b>Custom Words + Math</b>
-
-<p>Add in <code>~/.config/textsuggest/custom-words.json</code>:</p>
-
-<pre><code>"custom": "= 2 + 3"
-</code></pre>
-
-<p>And whenever you type 'custom' into TextSuggest, 5 will be inserted.</p>
-</p>
-</details> <br />
-
-
-<details><summary><b>Fuzzy Matching</b></summary>
-<p><br />
-TextSuggest supports very fast and intuitive fuzzy matching, so that you don't have to type the entire word, only portions.
-
-For example, as the screenshot at the top shows, `inting` shows suggestions for `interesting`, `painting` and so on, in order of best match.
-</p>
-</details> <br />
-
-<details><summary><b>Extensions</b></summary>
-<p><br />
-TextSuggest supports powerful *processors* for extensions.
-
-A processor <i>processes</i> text before handing it over to TextSuggest to type it out.
-By default TextSuggest has two processors, <code>command</code> and <code>math_expression</code> (see the above <i>Text Expansions</i> section).
-
-<b>Making your own extension</b>
-
-<p>A <em>processor</em> is a simple script/executable (any language), that <em>must</em> respond to <code>matches {text}</code> and <code>process {text}</code> as command line arguments.</p>
-
-<p>Look into this example, written in Python (you can use any language, as long as it is an executable):</p>
-
-<pre><code class="language-python">import sys
-
-if sys.argv[1] == "matches":
-    # Exit (sys.exit()) with 0 (yes) or 1 (no): whether this processor should process 'text' or not.
-    # For example, the command processor has it like this:
-    #     if text.startswith('$'):
-    #         sys.exit(0)  # should process
-    #     else:
-    #         sys.exit(1)  # should not process</p>
-
-if sys.argv[1] == "process":
-    text = sys.argv[2]
-    # Do something with 'text' and print() it.
-    # This is what will be finally typed.
-</code></pre>
-
-<p>Make one based on the sample above, and place it in <code>~/.config/textsuggest/processors/</code>.</p>
-
-<p>File must be executable (<code>chmod a+x ~/.config/textsuggest/processors/YOUR_PROCESSOR</code>).</p>
-
-<p>Processors in <code>~/.config/textsuggest/processors</code> take precedence over those in <code>/usr/share/textsuggest/processors</code>, in case of a name or match conflict.</p>
-
-</p>
-</details> <br />
-
-<details><summary><b>History</b></summary>
-<p><br />
-TextSuggest supports storing history of suggestions used. More-used suggestions will rise to the top.
-
-History can be disabled using the <code>--no-history</code> option.
-
-You can remove a word from history, by pressing <kbd>Shift+Delete</kbd>, or in the file <code>~/.config/textsuggest/history.json</code>
-</p>
-</details> <br />
-
-<details><summary><b>"Ignore" Certain Words</b></summary>
-<p><br />
-You can tell TextSuggest to *never* show some words conveniently through
-
- - <kbd>Ctrl+Shift+Delete</kbd>
- - or in the file <code>~/.config/textsuggest/ignore.json</code>
-</p>
-</details> <br />
-
-<details><summary><b>Keyboard Shortcuts</b></summary>
-<p><br />
-While browsing the list of suggestions, press
-
-  - <kbd>Alt+Enter</kbd> to type it without processing.
-  - <kbd>Shift+Delete</kbd> to remove it from your history.
-  - <kbd>Ctrl+Shift+Delete</kbd> to add it to the ignore list (i.e. will never show up in suggestions)
-</p>
-</details> <br />
-
-<details><summary><b>Native UI</b></summary>
-<p><br />
-Unlike many apps, TextSuggest has a fast, entirely native user interface written in Qt 5 and C++.
-
-Custom third-party UIs can also be easily made by other developers if they wish.
-</p>
-</details> <br />
-
-<details><summary><b>Multiple Languages</b></summary>
-<p><br />
-
-<i><b>All languages</b> are supported!</i>
-
-<p>English dictionary are provided by default. Please search online for dictionaries of your language.</p>
-
-<p>By default, only the English dictionary will be used. Use <code>--language={your_language}</code> option to change this.</p>
-
-<p>Then TextSuggest will use <code>{your_language}.txt</code> file(s) in <code>/usr/share/textsuggest/dictionaries/</code> (if they exist).</p>
-
-<p>For example, if you want TextSuggest to use, let us say, English and Telugu dictionaries:</p>
-
-<pre><code class="language-bash">
-$ textsuggest --language=English --language=Telugu
-</code></pre>
-
-<p>and so on (note that <code>--language=English,Telugu</code> or <code>--language English Telugu</code> will not work, you must specify <code>--language</code> flag for each).</p>
-
-<p>TextSuggest also has an optional feature to auto-detect your language from your keyboard layout. Use <code>--auto-detect-language</code> option for this.</p>
-
-<p>TextSuggest can auto-detect language from following keyboard layouts:</p>
-
-<ul>
-	<li><code>bd</code> → Bangla</li>
-	<li><code>us</code> → English</li>
-	<li><code>uk</code> → English</li>
-	<li><code>gb</code> → English</li>
-	<li><code>cn</code> → Chinese</li>
-	<li><code>ar</code> → Arabic</li>
-	<li><code>tw</code> → Chinese</li>
-	<li><code>de</code> → German</li>
-	<li><code>jp</code> → Japanese</li>
-	<li><code>ru</code> → Russian</li>
-	<li><code>es</code> → Spanish</li>
-	<li><code>se</code> → Swedish</li>
-	<li><code>fi</code> → Finnish</li>
-	<li><code>kr</code> → Korean</li>
-	<li><code>pk</code> → Urdu</li>
-	<li><code>fr</code> → French</li>
-	<li><code>gr</code> → Greek</li>
-	<li><code>ua</code> → Ukrainian</li>
-</ul>
-
-<p><em>Even if your language is not listed above, that only means that TextSuggest will not be able to auto-detect it from your keyboard
-layout! You can still specify it manually using <code>--language={your_language}</code> and it will work!</em></p>
-
-</p>
-</details>
-
-
-## Installation
-
-**Easy Install:**
-
-  1. [Download the latest release here](https://bharadwaj-raju.itch.io/textsuggest#download), then extract it.
-
-  2. Run:
-
-```bash
-$ cd {path to extracted files}
-$ sudo sh install.sh
 ```
 
-**Now, see [Usage](#usage)**
+- Plain values are typed as-is; `\n` presses Enter.
+- `= expression` is calculated: `+ - * / % ^ **`, parentheses, `sqrt abs sin cos tan asin acos atan log log10 log2 exp floor ceil round min max`, constants `pi e tau`.
+- `$ command` runs in a shell (5 s limit) and types its output. You can also type `= 2+2` or `$ date` straight into the popup.
 
-*Note: the packaged releases of TextSuggest (TextSuggest-Pkg.zip) have all dependencies bundled, so you don't have to install any libraries or compile anything!*
+### Processors (extensions)
 
+Any executable in `~/.config/textsuggest/processors/` (or `/usr/share/textsuggest/processors/`) that answers
+`matches TEXT` (exit 0 = yes) and `process TEXT` (print the result) — the same protocol as v4.
+The built-in `=` and `$` handlers run first; user processors override system ones with the same name.
+Matching processors run in name order, each getting the previous one's output. The `command` and `math_expression`
+processors that version 4 installed in `/usr/share/textsuggest/processors/` are ignored: they are built in now.
 
+### Languages
 
-**Difficult Install: Building from Source:**
-
-If you don't want that, please run `sh build.sh` then `sudo sh install.sh`.
-
-  1. [Download the latest release (source code)](https://gitlab.com/bharadwaj-raju/TextSuggest/tags), then extract it.
-
-  2. Run:
+Dictionaries are `<Language>.txt` word lists (one word per line) in `~/.config/textsuggest/dictionaries/`
+or `/usr/share/textsuggest/dictionaries/`. English is included.
 
 ```bash
-$ cd {path to extracted files}
-$ sh build.sh
-$ sudo sh install.sh
+textsuggest --language English --language German
+textsuggest --auto-detect-language     # from your KDE keyboard layouts
 ```
-
-**Now, see [Usage](#usage)**
-
-
-## Usage
-
-Run the command `textsuggest-server` in the background, and set it to run on startup.
-
-Set the command `textsuggest` to a keyboard shortcut. Type a word, select it, press the shortcut and TextSuggest will give you autocomplete.
-
-This offers the most basic use of TextSuggest. For more, see [options](#options) and click on the [features](#features).
-
-## Uninstallation
-
-Use `sudo sh install.sh --uninstall`.
 
 ## Options
 
-    $ textsuggest --help
-	usage: textsuggest [options]
+```
+textsuggest [options] [word]
+  -w, --word <word>          Suggest for WORD instead of the selected text
+  --no-selection             Do not read the selected text
+  --select-previous-word     Select the word before the cursor (Ctrl+Shift+Left) first
+  -l, --language <name>      Language; repeat for several (default: English)
+  --auto-detect-language     Use the languages of the KDE keyboard layouts
+  --no-history               Do not record usage or rank by it
+  --custom-words-only        Only suggest custom words
+  --no-processing            Type expansions literally
+  --typer <tool>             auto (default), ydotool, wtype or xdotool; also $TEXTSUGGEST_TYPER
+  --system-theme             Use your desktop colours instead of the dark theme
+  --stdout                   Print the result instead of typing it
+  --daemon                   Stay resident so later calls appear instantly
+  --quit                     Stop the daemon
+  --install-autostart        Start the daemon at login
+  --setup                    Check and finish the setup (typing service, autostart, daemon)
+```
 
-	TextSuggest — universal autocomplete
+## Troubleshooting
 
-	optional arguments:
+- **Nothing gets typed:** run `textsuggest --setup`; every line should show ✓. Then try `ydotool type hello`
+  in a text field.
+  The error TextSuggest shows (as a notification, or on stderr) names the tool that failed.
+- **Wrong characters on a non-US keyboard layout:** ydotool's `type` maps ASCII onto US key positions, so on
+  layouts such as AZERTY or Dvorak some letters can come out wrong. Non-ASCII text is already pasted instead.
+  This is a known ydotool limitation.
+- **The popup shows no word:** some apps do not set the primary selection. Type into the popup instead, or use `--select-previous-word`.
+- **Quick self-test without a window:** `textsuggest --stdout --word "= 6*7"` prints `42`.
 
-	  -h, --help            show this help message and exit
+## Development
 
-	  --word WORD [...]
-	                        Specify word to give suggestions for. Default: all words.
+```bash
+cmake -S . -B build && cmake --build build
+QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure
+```
 
-	  --no-history          Disable the frequently-used words history (stored in ~/.config/textsuggest/history.json)
+Tests cover fuzzy ranking, the math evaluator, corrupt/oddly-shaped JSON, the processor protocol, the exact
+`wtype`/`ydotool`/`xdotool` argument lists (run against a fake `wtype`), the clipboard path for non-ASCII text, killing a timed-out command's children, the popup's keyboard handling, and the
+daemon lifecycle (duplicate start, forwarding, quit, recovery after a crash).
 
-	  --language languages [...]
-	                        Set language(s). Default: English. See also: --auto-detect-language.
+## Credits
 
-	  --auto-detect-language
-	                        Auto-detect language from keyboard layout.
-
-	  --selection           Show suggestions for currently selected word. See also: --auto-selection
-
-	  --auto-selection [beginning|middle|end]
-	                        Automatically select word under cursor and suggest. Ignored if --no-selection.
-
-	  --custom-words-only   Show custom words only.
-
-	  --no-processing       Disable using of any processors.
-
-	  -v, --version         Print version and license information.
-
-
-
-## Dictionary Credits
-
-- English:
-  Oxford 3k wordlist (filtered to only include words with >= 5 chars)
+Original TextSuggest by Bharadwaj Raju and contributors. English word list: Oxford 3000 (words ≥ 5 letters).
+Licensed under the [GNU GPL 3](LICENSE).
