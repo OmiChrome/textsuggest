@@ -17,9 +17,12 @@ id builder >/dev/null 2>&1 || useradd -m builder
 chown -R builder "$root"
 su builder -c "cd '$root/packaging/arch' && makepkg -f --noconfirm"
 
+# Take the app package only, never a textsuggest-debug one, whatever makepkg.conf says.
+built=$(ls packaging/arch/textsuggest-[0-9]*-*.pkg.tar.zst)
+[ "$(printf '%s\n' "$built" | wc -l)" = 1 ] || { echo "expected one package, got: $built"; exit 1; }
 mkdir -p dist
-cp packaging/arch/textsuggest-*.pkg.tar.zst dist/
-pkg=$(ls dist/textsuggest-*.pkg.tar.zst | head -n1)
+cp "$built" dist/
+pkg="dist/$(basename "$built")"
 echo "Built $pkg"
 
 # Install it like a user would and try it.

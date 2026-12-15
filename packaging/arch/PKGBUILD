@@ -10,6 +10,8 @@ url="https://github.com/OmiChrome/textsuggest"
 license=('GPL-3.0-or-later')
 depends=('qt6-base' 'qt6-wayland' 'wl-clipboard' 'ydotool')
 makedepends=('cmake')
+# No separate textsuggest-debug package: it is of no use to someone trying the app.
+options=('!debug')
 optdepends=(
     'wtype: typing on wlroots compositors (Sway, Hyprland); KWin does not support it'
     'libnotify: desktop notifications for errors (notify-send)'
