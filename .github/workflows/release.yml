@@ -8,10 +8,16 @@ on:
     tags: ['v*']
   release:
     types: [published]
+  # Re-attach the files to an existing release with the current workflow (Actions → Release → Run).
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to attach the files to, e.g. v5.0.0'
+        required: true
 
 # Publishing on the website creates the tag too, so both triggers can fire: run once at a time.
 concurrency:
-  group: release-${{ github.ref_name }}
+  group: release-${{ inputs.tag || github.ref_name }}
 
 permissions:
   contents: write
@@ -20,6 +26,8 @@ jobs:
   release:
     runs-on: ubuntu-latest
     container: archlinux:latest
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
     steps:
       - name: Install dependencies
         run: pacman -Syu --noconfirm --needed base-devel git cmake qt6-base qt6-wayland github-cli
@@ -30,14 +38,14 @@ jobs:
           cmake --build build -j"$(nproc)"
           QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure
       - name: Pacman package (built, installed and smoke-tested)
-        run: packaging/arch/ci-makepkg.sh "${GITHUB_REF_NAME#v}"
+        run: packaging/arch/ci-makepkg.sh "${TAG#v}"
       - name: Package
         run: |
-          version="${GITHUB_REF_NAME#v}"
+          version="${TAG#v}"
           DESTDIR="$PWD/stage" cmake --install build
           strip stage/usr/bin/textsuggest
           # A copy with a fixed name, so .../releases/latest/download/... always works.
-          cp dist/textsuggest-*.pkg.tar.zst dist/textsuggest-latest-x86_64.pkg.tar.zst
+          cp "dist/textsuggest-${version}-"*-x86_64.pkg.tar.zst dist/textsuggest-latest-x86_64.pkg.tar.zst
           tar -C stage -czf "dist/textsuggest-${version}-x86_64.tar.gz" usr
           git config --global --add safe.directory "$PWD"
           git archive --format=tar.gz --prefix="textsuggest-${version}/" -o "dist/textsuggest-${version}-src.tar.gz" HEAD
@@ -46,12 +54,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          title="TextSuggest ${GITHUB_REF_NAME#v} — Wayland / KDE Plasma"
-          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+          title="TextSuggest ${TAG#v} — Wayland / KDE Plasma"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" \
               --title "$title" --notes-file packaging/RELEASE_NOTES.md
-            gh release upload "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --clobber
+            gh release upload "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --clobber
           else
-            gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" \
+            gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" \
               --title "$title" --notes-file packaging/RELEASE_NOTES.md
           fi
